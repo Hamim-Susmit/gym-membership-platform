@@ -1,5 +1,6 @@
 "use client";
 
+import { useReservation } from "@/hooks/useReservation";
 import { Card } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/Button";
@@ -12,9 +13,12 @@ import { formatDateTime } from "@/utils/format";
 export default function MemberBookingsPage() {
   const bookingsQuery = useBookings();
 
+  const reservation = useReservation(true);
   return (
     <DashboardLayout>
       <AuthGuard>
+        {reservation.isError && <p role="alert">{reservation.error.message}</p>}
+        {reservation.isSuccess && <p role="status">Reservation cancelled.</p>}
         <PageHeader title="My bookings" subtitle="Review or cancel upcoming classes." />
         <Card>
           <div className="space-y-4">
@@ -27,7 +31,7 @@ export default function MemberBookingsPage() {
                   </div>
                   <div className="flex items-center gap-3">
                     <Badge label={booking.status} tone={booking.status === "BOOKED" ? "success" : "neutral"} />
-                    <Button variant="secondary">Cancel</Button>
+                    <Button variant="secondary" disabled={reservation.isPending || booking.status !== "BOOKED"} onClick={() => reservation.mutate(booking.id)}>Cancel</Button>
                   </div>
                 </div>
               ))

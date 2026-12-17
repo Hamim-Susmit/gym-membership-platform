@@ -53,82 +53,44 @@ bookingRoutes.post(
       return res.status(400).json({ message: "classId is required" });
     }
 
-    const existing = await prisma.classBooking.findUnique({
-      where: {
-        classId_userId: {
-          classId,
-          userId
-        }
+    if (typeof classId !== "string") return res.status(400).json({message:"Invalid class"});
+    const result = await prisma.$transaction(async tx => {
+      // Serialize competitors for this class before counting available seats.
+      await tx.$queryRaw`SELECT id FROM "Class" WHERE id = ${classId} FOR UPDATE`;
+      const session = await tx.class.findUnique({where:{id:classId}});
+      if (!session) return { status:404, body:{message:"Class not found"} };
+      if (session.isCancelled || session.startTime <= new Date()) {
+        return { status:409, body:{message:"Class unavailable"} };
       }
-    });
-
-    if (existing) {
-      return res.status(409).json({ message: "Booking already exists" });
-    }
-
-    const booking = await prisma.classBooking.create({
-      data: {
-        classId,
-        userId,
-        status: "BOOKED"
+      const where = {classId_userId:{classId,userId}};
+      const previous = await tx.classBooking.findUnique({where});
+      if (previous && previous.status !== "CANCELLED") {
+        return {status:409,body:{message:"Booking already exists"}};
       }
+      const count = await tx.classBooking.count({where:{classId,status:"BOOKED"}});
+      if (count >= session.capacity) return {status:409,body:{message:"Class is full"}};
+      const booking = await tx.classBooking.upsert({where, create:{classId,userId}, update:{status:"BOOKED"}});
+      await tx.auditLog.create({data:{actorUserId:userId,action:"BOOKING_CREATED",targetType:"BOOKING",targetId:booking.id,metadata:{classId}}});
+      return {status:201,body:{booking}};
     });
-
-    await prisma.auditLog.create({
-      data: {
-        actorUserId: userId,
-        action: "BOOKING_CREATED",
-        targetType: "BOOKING",
-        targetId: booking.id,
-        metadata: { classId }
-      }
-    });
-
-    res.status(201).json({ booking });
+    res.status(result.status).json(result.body);
   })
 );
 
-bookingRoutes.patch(
-  "/:bookingId",
-  authenticate,
-  asyncHandler(async (req, res) => {
-    const userId = req.user?.userId;
-    const { bookingId } = req.params;
-    const { status } = req.body as { status?: string };
-
-    if (!userId) {
-      return res.status(401).json({ message: "Unauthorized" });
-    }
-
-    if (!status) {
-      return res.status(400).json({ message: "status is required" });
-    }
-
-    const allowed = ["BOOKED", "CANCELLED", "ATTENDED", "NO_SHOW"] as const;
-    if (!allowed.includes(status as any)) {
-      return res.status(400).json({ message: "Invalid status" });
-    }
-
-    const booking = await prisma.classBooking.findUnique({ where: { id: bookingId } });
-    if (!booking || booking.userId !== userId) {
-      return res.status(404).json({ message: "Booking not found" });
-    }
-
-    const updated = await prisma.classBooking.update({
-      where: { id: bookingId },
-      data: { status: status as any }
+bookingRoutes.patch("/:bookingId", authenticate, asyncHandler(async (req, res) => {
+  const userId = req.user?.userId;
+  if (!userId) return res.status(401).json({message:"Unauthorized"});
+  if (req.body?.status !== "CANCELLED") return res.status(400).json({message:"Members may only cancel reservations"});
+  const id = req.params.bookingId;
+  const booking = await prisma.$transaction(async tx => {
+    const changed = await tx.classBooking.updateMany({
+      where:{id,userId,status:"BOOKED",class:{startTime:{gt:new Date()}}},
+      data:{status:"CANCELLED"}
     });
-
-    await prisma.auditLog.create({
-      data: {
-        actorUserId: userId,
-        action: "BOOKING_UPDATED",
-        targetType: "BOOKING",
-        targetId: bookingId,
-        metadata: { status }
-      }
-    });
-
-    res.status(200).json({ booking: updated });
-  })
-);
+    if (!changed.count) return null;
+    await tx.auditLog.create({data:{actorUserId:userId,action:"BOOKING_UPDATED",targetType:"BOOKING",targetId:id,metadata:{status:"CANCELLED"}}});
+    return tx.classBooking.findUnique({where:{id}});
+  });
+  if (!booking) return res.status(404).json({message:"No cancellable reservation found"});
+  res.json({booking});
+}));

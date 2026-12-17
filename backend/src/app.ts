@@ -1,3 +1,5 @@
+import { bookingRoutes } from "./routes/bookingRoutes.js";
+import { classRoutes } from "./routes/classRoutes.js";
 import express from "express";
 import cors from "cors";
 import morgan from "morgan";
@@ -47,4 +49,6 @@ app.get(
 app.use("/users", userRoutes);
 app.use("/locations", locationRoutes);
 
+app.use("/classes", authenticate, classRoutes);
+app.use("/bookings", bookingRoutes);
 app.use(errorHandler);
