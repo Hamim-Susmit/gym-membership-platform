@@ -74,3 +74,11 @@ section{padding:16px;margin-bottom:12px}.stats{gap:10px}.stats small{font-size:1
 .split{gap:0}.login{display:block}.intro{padding:20px}.intro>small,.intro>div:nth-child(2){display:none}
 .bars svg{height:auto}.slot{min-width:65px;font-size:12px}article{gap:8px}
 }
+.location{display:flex;align-items:center;justify-content:space-between;margin-bottom:23px;padding-bottom:12px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted)}
+.location button{white-space:normal;text-align:left}.location span{flex-shrink:0}
+.branches{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,305px),1fr));gap:14px;margin-top:16px}
+.branch{background:linear-gradient(135deg,#13231f,#225043);color:white}
+.branch p,.branch small{color:#d3e1db}.branch h3{font-size:27px;margin-top:10px}.branch button:not(.lime){color:var(--ink)}
+progress{accent-color:#6da934;width:100%;height:15px}.branch progress{accent-color:var(--green)}
+nav{margin:20px 0;gap:2px}nav button{padding-block:11px}
+@media(max-width:800px){nav{margin:8px 0 0}}

@@ -318,3 +318,30 @@ test('private accounts persist across database reopen', () => {
     });
   }
 });
+test('club capacity, host requirement, guest checkout and selected location',async()=>{
+  await owner('club',{name:'Studio',address:'1 Test Way',amenities:'Yoga',hours:'9–5',capacity:2})
+  const club=(await owner('state')).clubs.at(-1).id
+  await member('choose',{club})
+  await member('guest',{name:'Visitor'})
+  const id=(await member('state')).guests[0].id
+  await staff('admit',{id},409)
+  await staff('choose',{club})
+  await staff('admit',{id},409)
+  await staff('enter',{uid:4})
+  await staff('admit',{id})
+  await staff('enter',{uid:5},409)
+  assert.equal((await member('state')).clubs.at(-1).inside,2)
+  await staff('exit',{uid:4})
+  assert.equal((await member('state')).clubs.at(-1).inside,0)
+  await staff('admit',{id},409)
+  await staff('choose',{club:1})
+  await member('choose',{club:1})
+})
+test('private progress, bounded effort and targets',async()=>{
+  await member('goal',{goal:5})
+  await member('log',{title:'Run',minutes:30,effort:8})
+  await member('log',{title:'Run',minutes:30,effort:20},400)
+  assert.equal((await member('state')).logs.length,1)
+  assert.equal((await member('state')).preference.goal,5)
+  assert.equal((await owner('state')).logs.length,0)
+})

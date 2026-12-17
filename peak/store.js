@@ -56,6 +56,19 @@ function open(file, demo = false) {
     return run('INSERT INTO users(name,email,hash,role,plan,expires) VALUES(?,?,?,?,?,?)', field(name), address, hash(field(password, 128, 10)), role, plan, expires);
   }
   db.exec('CREATE TABLE IF NOT EXISTS settings(demo INTEGER NOT NULL)');
+  // Preserve the original single-site database on upgrade.
+  atomic(() => {
+    for (const table of ['visits','classes','ledger']) {
+      if (!all('PRAGMA table_info('+table+')').some(c=>c.name==='club'))
+        db.exec('ALTER TABLE '+table+' ADD COLUMN club INTEGER NOT NULL DEFAULT 1');
+    }
+    if (!one('SELECT id FROM clubs')) {
+      run("INSERT INTO clubs VALUES(1,'Peak Central','120 Union Square','5am – 11pm','Strength · Cycling · Sauna',80)");
+      if(demo) run("INSERT INTO clubs VALUES(2,'Peak Harbor','8 Pier Lane','Open 24 hours','Pool · Yoga · Boxing',48)");
+    }
+  });
+  const preference=id=>one('SELECT * FROM preferences WHERE uid=?',id)||{club:1,goal:3};
+  const occupancy=id=>one('SELECT COUNT(*) n FROM visits WHERE departure IS NULL AND club=?',id).n+one('SELECT COUNT(*) n FROM guests WHERE redeemed IS NOT NULL AND departed IS NULL AND club=?',id).n;
   const config = one('SELECT demo FROM settings');
   check(!config || Boolean(config.demo) === demo, 'Use different database files for demo and private mode.');
   if (!one('SELECT id FROM users')) atomic(() => {
@@ -88,6 +101,8 @@ function open(file, demo = false) {
       const cid = run('INSERT INTO classes(title,trainer,start,minutes,capacity) VALUES(?,3,?,45,?)', name, start, i === 1 ? 4 : 12);
       for (let j = 0; j < [7, 4, 5, 3, 2, 1][i]; j++) run("INSERT INTO bookings(cid,uid,status) VALUES(?,?,'Booked')", cid, 5 + j);
     });
+    run("UPDATE classes SET club=2 WHERE id IN (3,5)");
+    run("UPDATE visits SET club=2 WHERE uid%3=0");
     run("INSERT INTO workouts(uid,trainer,title,instructions,created) VALUES(4,3,'Lower body A','3 rounds · 8 goblet squats, 10 step-ups, 60 seconds rest.',?)", now);
   });
   const user = id => one('SELECT id,name,email,role,plan,state,expires,phone FROM users WHERE id=?', id);
@@ -114,6 +129,12 @@ function open(file, demo = false) {
     const uid = member ? u.id : null;
     return {
       me: u,
+      preference:preference(u.id),
+      clubs:all('SELECT * FROM clubs').map(c=>({...c,inside:occupancy(c.id)})),
+      guests:trainer?[]:all('SELECT * FROM guests WHERE ? IS NULL OR uid=? ORDER BY id DESC',uid,uid),
+      logs:member?all('SELECT * FROM logs WHERE uid=? ORDER BY created DESC',u.id):[],
+      billing:one('SELECT status FROM customers WHERE uid=?',u.id)||null,
+      checkout:!demo && !!(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET && process.env.APP_URL),
       now: Date.now(),
       plans: all('SELECT * FROM plans ORDER BY cents'),
       members: member ? [u] : all("SELECT id,name,plan,state,expires" + (desk ? ',email,phone' : '') + " FROM users WHERE role='Member' ORDER BY name"),
@@ -122,7 +143,7 @@ function open(file, demo = false) {
       classes: all('SELECT * FROM classes ORDER BY start'),
       bookings: all('SELECT b.* FROM bookings b JOIN classes c ON c.id=b.cid WHERE (? IS NULL OR b.uid=?) AND (? IS NULL OR c.trainer=?)', uid, uid, trainer ? u.id : null, trainer ? u.id : null),
       counts: all("SELECT cid,count(*) AS n FROM bookings WHERE status IN ('Booked','Attended','Missed') GROUP BY cid"),
-      payments: trainer ? [] : all('SELECT * FROM ledger WHERE ? IS NULL OR uid=? ORDER BY id DESC', uid, uid),
+      payments: trainer ? [] : all('SELECT l.*,i.invoice FROM ledger l LEFT JOIN invoices i ON l.id=i.receipt WHERE ? IS NULL OR uid=? ORDER BY l.id DESC', uid, uid),
       workouts: u.role === 'Staff' ? [] : all('SELECT * FROM workouts WHERE (? IS NULL OR uid=?) AND (? IS NULL OR trainer=?) ORDER BY id DESC', uid, uid, trainer ? u.id : null, trainer ? u.id : null),
       notices: all('SELECT * FROM notices WHERE uid=? ORDER BY id DESC LIMIT 50', u.id),
       audit: u.role === 'Owner' ? all('SELECT * FROM audit ORDER BY id DESC LIMIT 250') : []
@@ -164,11 +185,69 @@ function open(file, demo = false) {
         run("UPDATE bookings SET status='Cancelled' WHERE id=?", b.id);
         if (b.status === 'Booked') promote(getClass(b.cid));
       }
+      run('UPDATE guests SET revoked=? WHERE uid=? AND redeemed IS NULL AND expires>?',now,id,after);
       run('DELETE FROM passes WHERE uid=?', id);
     }
     let result = {},
       ref = u.id;
+    const site=preference(u.id).club;
+    const location=one('SELECT * FROM clubs WHERE id=?',site);
     switch (action) {
+      case 'club': {
+        allow(owner);
+        const fields=[field(b.name),field(b.address,180),field(b.hours),field(b.amenities,200),number(b.capacity,1,10000)];
+        check(!one('SELECT id FROM clubs WHERE name=? AND id!=?',fields[0],b.id||0),'Name already in use.',409);
+        if(b.id){
+          check(one('SELECT id FROM clubs WHERE id=?',number(b.id))&&occupancy(b.id)<=fields[4],'Check site and capacity.');
+          run('UPDATE clubs SET name=?,address=?,hours=?,amenities=?,capacity=? WHERE id=?',...fields,b.id);
+          ref=b.id;
+        }else ref=run('INSERT INTO clubs(name,address,hours,amenities,capacity) VALUES(?,?,?,?,?)',...fields);
+        break;
+      }
+      case 'choose': {
+        check(one('SELECT id FROM clubs WHERE id=?',number(b.club)),'Unknown club.');
+        run('INSERT INTO preferences(uid,club) VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET club=excluded.club',u.id,b.club);
+        ref=b.club;
+        break;
+      }
+      case 'goal':
+        allow(member);
+        run('INSERT INTO preferences(uid,club,goal) VALUES(?,?,?) ON CONFLICT(uid) DO UPDATE SET goal=excluded.goal',u.id,site,number(b.goal,1,14));
+        break;
+      case 'log':
+        allow(member);
+        ref=run('INSERT INTO logs(uid,title,minutes,effort,created) VALUES(?,?,?,?,?)',u.id,field(b.title),number(b.minutes,1,600),number(b.effort,1,10),now);
+        break;
+      case 'guest':
+        allow(member);
+        check(active(u,now),'Active membership required.');
+        check(one('SELECT count(*) n FROM guests WHERE uid=? AND issued>? AND revoked IS NULL',u.id,now-30*day).n<2,'Two guest passes per rolling 30 days.',409);
+        ref=run('INSERT INTO guests(uid,club,name,issued,expires) VALUES(?,?,?,?,?)',u.id,site,field(b.name),now,Math.min(now+day,u.expires));
+        break;
+      case 'admit':
+      case 'depart':
+      case 'revoke': {
+        const g=one('SELECT * FROM guests WHERE id=? AND club=?',number(b.id),site);
+        check(g&&!g.revoked,'Guest pass unavailable.',409);
+        ref=g.id;
+        if(action==='revoke'){
+          allow(g.uid===u.id||desk);
+          check(!g.redeemed,'Already admitted.',409);
+          run('UPDATE guests SET revoked=? WHERE id=?',now,g.id);
+        }else{
+          allow(desk);
+          if(action==='admit'){
+            check(!g.redeemed&&g.expires>now&&active(user(g.uid),now),'Pass unavailable.',409);
+            check(one('SELECT id FROM visits WHERE club=? AND uid=? AND departure IS NULL',site,g.uid),'Host must be inside this club.',409);
+            check(occupancy(site)<location.capacity,'Club full.',409);
+            run('UPDATE guests SET redeemed=? WHERE id=?',now,g.id);
+          }else{
+            check(g.redeemed&&!g.departed,'Guest is not inside.',409);
+            run('UPDATE guests SET departed=? WHERE id=?',now,g.id);
+          }
+        }
+        break;
+      }
       case 'profile':
         run('UPDATE users SET name=?,phone=? WHERE id=?', field(b.name), field(b.phone, 30, 0), u.id);
         break;
@@ -202,7 +281,7 @@ function open(file, demo = false) {
             p = one('SELECT * FROM plans WHERE name=?', field(b.plan));
           check(p, 'Plan not found.');
           check(m.state !== 'Paused', 'Resume before renewal.');
-          ref = run('INSERT INTO ledger(uid,plan,cents,paid,prior,oldplan,oldstate) VALUES(?,?,?,?,?,?,?)', m.id, p.name, p.cents, now, m.expires, m.plan, m.state);
+          ref = run('INSERT INTO ledger(club,uid,plan,cents,paid,prior,oldplan,oldstate) VALUES(?,?,?,?,?,?,?,?)', site,m.id, p.name, p.cents, now, m.expires, m.plan, m.state);
           const end = (active(m, now) ? m.expires : now) + p.days * day;
           run("UPDATE users SET plan=?,state='Active',expires=? WHERE id=?", p.name, end, m.id);
           notify(m.id, p.name + ' membership recorded for ' + p.days + ' days.');
@@ -212,6 +291,7 @@ function open(file, demo = false) {
         {
           allow(owner);
           const p = one('SELECT * FROM ledger WHERE id=? AND refunded IS NULL', number(b.id));
+          check(!one('SELECT invoice FROM invoices WHERE receipt=?',b.id),'Online receipts must be handled in Stripe.',409);
           check(p && !one('SELECT id FROM ledger WHERE uid=? AND id>? AND refunded IS NULL', p.uid, p.id), 'Only the latest outstanding sale can be refunded.', 409);
           run('UPDATE ledger SET refunded=? WHERE id=?', now, p.id);
           run('UPDATE users SET plan=?,expires=?,state=? WHERE id=?', p.oldplan, p.prior, p.oldstate, p.uid);
@@ -254,7 +334,8 @@ function open(file, demo = false) {
           const m = getMember(pass ? pass.uid : b.uid);
           check(active(m, now), 'Active membership required.', 409);
           check(!one('SELECT id FROM visits WHERE uid=? AND departure IS NULL', m.id), 'Already checked in.', 409);
-          run('INSERT INTO visits(uid,arrival,source) VALUES(?,?,?)', m.id, now, pass ? 'QR' : 'Desk');
+          check(occupancy(site)<location.capacity,'Club full.',409);
+          run('INSERT INTO visits(club,uid,arrival,source) VALUES(?,?,?,?)', site,m.id, now, pass ? 'QR' : 'Desk');
           run('DELETE FROM passes WHERE uid=?', m.id);
           result = {
             message: 'Welcome, ' + m.name
@@ -265,7 +346,8 @@ function open(file, demo = false) {
       case 'exit':
         allow(desk);
         ref = number(b.uid);
-        check(db.prepare('UPDATE visits SET departure=? WHERE uid=? AND departure IS NULL').run(now, ref).changes, 'No open visit.', 409);
+        check(db.prepare('UPDATE visits SET departure=? WHERE uid=? AND departure IS NULL AND club=?').run(now, ref,site).changes, 'No open visit.', 409);
+        run('UPDATE guests SET departed=? WHERE uid=? AND club=? AND redeemed IS NOT NULL AND departed IS NULL',now,ref,site);
         break;
       case 'schedule':
         {
@@ -275,7 +357,7 @@ function open(file, demo = false) {
           const start = number(b.start, now + 1, now + 730 * day),
             mins = number(b.minutes, 10, 240);
           check(!one('SELECT id FROM classes WHERE trainer=? AND cancelled=0 AND start<? AND start+minutes*60000>?', tid, start + mins * 60000, start), 'Trainer already scheduled.', 409);
-          ref = run('INSERT INTO classes(title,trainer,start,minutes,capacity) VALUES(?,?,?,?,?)', field(b.title), tid, start, mins, number(b.capacity, 1, 200));
+          ref = run('INSERT INTO classes(club,title,trainer,start,minutes,capacity) VALUES(?,?,?,?,?,?)', site,field(b.title), tid, start, mins, number(b.capacity, 1, 200));
           break;
         }
       case 'cancelClass':
