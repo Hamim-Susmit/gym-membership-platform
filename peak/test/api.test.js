@@ -12,7 +12,7 @@ const {
 } = require('../server');
 const server = start({
   port: 0,
-  file: ':memory:'
+  file: process.env.PEAK_TEST_POSTGRES ? 'postgres' : ':memory:'
 });
 let base, owner, staff, trainer, member;
 function client() {
@@ -45,7 +45,7 @@ before(async () => {
   base = 'http://127.0.0.1:' + server.address().port + '/api/';
   [owner, staff, trainer, member] = await Promise.all(['owner', 'staff', 'trainer', 'member'].map(login));
 });
-after(() => server.close());
+after(async () => server.close());
 test('authentication, role isolation and privacy', async () => {
   const c = client();
   await c('state', null, 401);
@@ -268,28 +268,28 @@ test('render all four roles against live API responses in a minimal DOM harness'
     }
   }
 });
-test('exact pass and session expiration boundaries', () => {
-  const store = require('../store').open(':memory:', true);
+test('exact pass and session expiration boundaries', async () => {
+  const store = await require('../store').open(':memory:', true);
   const clock = Date.now;
   const start = clock();
   try {
     Date.now = () => start;
-    const key = store.login('member@peak.test', 'PeakDemo24!');
-    const clerk = store.session(store.login('staff@peak.test', 'PeakDemo24!'));
-    const pass = store.change(store.session(key), 'pass', {});
+    const key = await store.login('member@peak.test', 'PeakDemo24!');
+    const clerk = await store.session(await store.login('staff@peak.test', 'PeakDemo24!'));
+    const pass = await store.change(await store.session(key), 'pass', {});
     assert.equal(pass.expires, start + 120000);
     Date.now = () => pass.expires;
-    assert.throws(() => store.change(clerk, 'enter', {
+    await assert.rejects(async () => await store.change(clerk, 'enter', {
       code: pass.code
     }), /expired/);
     Date.now = () => start + 8 * 3600000;
-    assert.throws(() => store.session(key), /sign in/);
+    await assert.rejects(async () => await store.session(key), /sign in/);
   } finally {
     Date.now = clock;
-    store.close();
+    await store.close();
   }
 });
-test('private accounts persist across database reopen', () => {
+test('private accounts persist across database reopen', async () => {
   const fs = require('node:fs');
   const file = './test-' + require('node:crypto').randomUUID() + '.sqlite';
   const open = require('../store').open;
@@ -297,18 +297,18 @@ test('private accounts persist across database reopen', () => {
   try {
     process.env.OWNER_EMAIL = 'private@example.test';
     process.env.OWNER_PASSWORD = 'local-test-only';
-    const first = open(file, false);
-    const key = first.login(process.env.OWNER_EMAIL, process.env.OWNER_PASSWORD);
-    first.change(first.session(key), 'create', {
+    const first = await open(file, false);
+    const key = await first.login(process.env.OWNER_EMAIL, process.env.OWNER_PASSWORD);
+    await first.change(await first.session(key), 'create', {
       role: 'Member',
       name: 'Test User',
       email: 'sample@example.test',
       password: 'Sample password'
     });
-    first.close();
-    const second = open(file, false);
-    assert.equal(second.snapshot(second.session(key)).members.length, 1);
-    second.close();
+    await first.close();
+    const second = await open(file, false);
+    assert.equal((await second.snapshot(await second.session(key))).members.length, 1);
+    await second.close();
   } finally {
     for (const [i, name] of ['OWNER_EMAIL', 'OWNER_PASSWORD'].entries()) {
       if (previous[i] === undefined) delete process.env[name];else process.env[name] = previous[i];
@@ -318,30 +318,99 @@ test('private accounts persist across database reopen', () => {
     });
   }
 });
-test('club capacity, host requirement, guest checkout and selected location',async()=>{
-  await owner('club',{name:'Studio',address:'1 Test Way',amenities:'Yoga',hours:'9–5',capacity:2})
-  const club=(await owner('state')).clubs.at(-1).id
-  await member('choose',{club})
-  await member('guest',{name:'Visitor'})
-  const id=(await member('state')).guests[0].id
-  await staff('admit',{id},409)
-  await staff('choose',{club})
-  await staff('admit',{id},409)
-  await staff('enter',{uid:4})
-  await staff('admit',{id})
-  await staff('enter',{uid:5},409)
-  assert.equal((await member('state')).clubs.at(-1).inside,2)
-  await staff('exit',{uid:4})
-  assert.equal((await member('state')).clubs.at(-1).inside,0)
-  await staff('admit',{id},409)
-  await staff('choose',{club:1})
-  await member('choose',{club:1})
-})
-test('private progress, bounded effort and targets',async()=>{
-  await member('goal',{goal:5})
-  await member('log',{title:'Run',minutes:30,effort:8})
-  await member('log',{title:'Run',minutes:30,effort:20},400)
-  assert.equal((await member('state')).logs.length,1)
-  assert.equal((await member('state')).preference.goal,5)
-  assert.equal((await owner('state')).logs.length,0)
+test('club capacity, host requirement, guest checkout and selected location', async () => {
+  await owner('club', {
+    name: 'Studio',
+    address: '1 Test Way',
+    amenities: 'Yoga',
+    hours: '9–5',
+    capacity: 2
+  });
+  const club = (await owner('state')).clubs.at(-1).id;
+  await member('choose', {
+    club
+  });
+  await member('guest', {
+    name: 'Visitor'
+  });
+  const id = (await member('state')).guests[0].id;
+  await staff('admit', {
+    id
+  }, 409);
+  await staff('choose', {
+    club
+  });
+  await staff('admit', {
+    id
+  }, 409);
+  await staff('enter', {
+    uid: 4
+  });
+  await staff('admit', {
+    id
+  });
+  await staff('enter', {
+    uid: 5
+  }, 409);
+  assert.equal((await member('state')).clubs.at(-1).inside, 2);
+  await staff('exit', {
+    uid: 4
+  });
+  assert.equal((await member('state')).clubs.at(-1).inside, 0);
+  await staff('admit', {
+    id
+  }, 409);
+  await staff('choose', {
+    club: 1
+  });
+  await member('choose', {
+    club: 1
+  });
+});
+test('private progress, bounded effort and targets', async () => {
+  await member('goal', {
+    goal: 5
+  });
+  await member('log', {
+    title: 'Run',
+    minutes: 30,
+    effort: 8
+  });
+  await member('log', {
+    title: 'Run',
+    minutes: 30,
+    effort: 20
+  }, 400);
+  assert.equal((await member('state')).logs.length, 1);
+  assert.equal((await member('state')).preference.goal, 5);
+  assert.equal((await owner('state')).logs.length, 0);
+});
+test('Stripe checkout, signed paid invoice, replay and subscription cancellation',async()=>{
+  const env={...process.env},original=global.fetch
+  Object.assign(process.env,{OWNER_EMAIL:'test@example.test',OWNER_PASSWORD:'owner-test-password',STRIPE_SECRET_KEY:'sk_test_fixture',STRIPE_WEBHOOK_SECRET:'fixture',APP_URL:'https://example.test'})
+  const db=await require('../store').open(':memory:',false)
+  try{
+    const user=async email=>db.session(await db.login(email,'owner-test-password'))
+    const owner=await user('test@example.test')
+    await db.change(owner,'create',{name:'New',email:'new@example.test',password:'owner-test-password',role:'Member'})
+    const m=await user('new@example.test')
+    global.fetch=async url=>({ok:true,json:async()=>url.endsWith('/customers')?{id:'cus_123'}:{url:'https://checkout.stripe.test/fixture'}})
+    assert((await db.redirect(m,'checkout',{plan:'Plus'})).url)
+    assert.equal(m.expires,null)
+    const t=Math.floor(Date.now()/1000),end=t+2592000
+    const send=async(type,object,id)=>{
+      const raw=JSON.stringify({id,type,created:t,data:{object:{customer:'cus_123',...object}}})
+      const sig=require('crypto').createHmac('sha256','fixture').update(t+'.'+raw).digest('hex')
+      await assert.rejects(db.webhook(raw,'t='+t+',v1=bad'),/signature/)
+      return db.webhook(raw,'t='+t+',v1='+sig)
+    }
+    const invoice={id:'in_123',status:'paid',amount_paid:6900,currency:'usd',parent:{subscription_details:{metadata:{peak_plan:'Plus',peak_club:'1'},subscription:'sub_123'}},lines:{data:[{period:{end}}]}}
+    for(const id of ['evt1','evt1','evt2'])await send('invoice.paid',invoice,id)
+    const s=await db.snapshot(await user(m.email))
+    assert.equal(s.me.expires,end*1000)
+    assert.equal(s.payments.length,1)
+    await assert.rejects(db.change(owner,'refund',{id:s.payments[0].id}),/Stripe/)
+    await send('customer.subscription.deleted',{id:'sub_123'},'evt3')
+    assert.equal((await db.snapshot(m)).billing.status,'ended')
+  }finally{global.fetch=original;process.env=env;await db.close()}
 })

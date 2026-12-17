@@ -9,7 +9,7 @@ function start({
   port = 3000,
   host = '127.0.0.1'
 } = {}) {
-  const store = open(file, demo);
+  const ready = open(file, demo);
   const attempts = new Map();
   const files = {
     '/': ['index.html', 'text/html'],
@@ -27,6 +27,7 @@ function start({
       res.end(JSON.stringify(data));
     };
     try {
+      const store = await ready;
       const path = req.url;
       if (req.method === 'GET' && Object.hasOwn(files, path)) {
         const [name, type] = files[path];
@@ -38,21 +39,22 @@ function start({
         demo
       });
       const key = req.headers.cookie?.match(/(?:^|; )peak=([0-9a-f]{48})/)?.[1] || '';
-      if (req.method === 'GET' && path === '/api/state') return send(store.snapshot(store.session(key)));
+      if (req.method === 'GET' && path === '/api/state') return send(await store.snapshot(await store.session(key)));
       if (req.method !== 'POST' || !path.startsWith('/api/')) return send({
         error: 'Not found'
       }, 404);
-      if (req.headers['content-type'] !== 'application/json' || req.headers['sec-fetch-site'] === 'cross-site') return send({
+      if (req.headers['content-type']?.split(';')[0] !== 'application/json' || req.headers['sec-fetch-site'] === 'cross-site') return send({
         error: 'Invalid request'
       }, 403);
       let raw = '';
       req.setEncoding('utf8');
       for await (const chunk of req) {
         raw += chunk;
-        if (raw.length > 12000) return send({
+        if (raw.length > (path === '/api/webhook' ? 500000 : 12000)) return send({
           error: 'Request too large'
         }, 413);
       }
+      if (path === '/api/webhook') return send(await store.webhook(raw, req.headers['stripe-signature']));
       let body;
       try {
         body = JSON.parse(raw);
@@ -71,18 +73,19 @@ function start({
           error: 'Try again in one minute.'
         }, 429);
         attempts.set(ip, [...recent, Date.now()]);
-        const next = store.login(body.email, body.password);
+        const next = await store.login(body.email, body.password);
         attempts.delete(ip);
-        store.logout(key);
+        await store.logout(key);
         cookie(next);
         return send({});
       }
       if (action === 'logout') {
-        store.logout(key);
+        await store.logout(key);
         cookie('');
         return send({});
       }
-      const result = store.change(store.session(key), action, body);
+      if (action === 'checkout' || action === 'portal') return send(await store.redirect(await store.session(key), action, body));
+      const result = await store.change(await store.session(key), action, body);
       if (action === 'password') cookie('');
       send(result);
     } catch (e) {
@@ -92,7 +95,7 @@ function start({
       }, e.status || 500);
     }
   });
-  server.on('close', store.close);
+  server.on('close', () => ready.then(s => s.close()));
   return server.listen(port, host);
 }
 if (require.main === module) {

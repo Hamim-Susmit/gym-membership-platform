@@ -9,7 +9,6 @@ on:
 
 jobs:
   smoke:
-    if: ${{ secrets.SMOKE_API_URL != '' }}
     runs-on: ubuntu-latest
     env:
       SMOKE_API_URL: ${{ secrets.SMOKE_API_URL }}
@@ -18,9 +17,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '18'
-      - name: Install dependencies
-        run: npm ci
       - name: Run smoke test
+        if: env.SMOKE_API_URL != ''
         run: node ./scripts/smoke-test.js
         env:
           SMOKE_API_URL: ${{ secrets.SMOKE_API_URL }}
+

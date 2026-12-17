@@ -95,7 +95,7 @@ function render() {
   icons.Clubs='M12 22S4 14 4 9a8 8 0 0 1 16 0c0 5-8 13-8 13M15 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0';
   icons.Progress='M3 20V4 M3 20H22 M6 15l5-6 4 4 6-8';
   const unread = data.notices.filter(n => !n.seen).length;
-  app.innerHTML = '<aside>' + brand + '<small>ATHLETIC CLUB</small><nav>' + pages.map(k => btn(icon(k) + k + (k === 'Inbox' && unread ? ' (' + unread + ')' : ''), 'nav', k, k === page ? 'on' : '')).join('') + '</nav><footer><b>' + esc(data.me.name) + '</b><br>' + role() + ' ' + btn('Sign out', 'logout', '', 'link') + '</footer></aside><main><div class="location">'+btn(siteName(data.preference.club)+' ▾','nav','Clubs','link')+'<span>'+site().inside+' / '+site().capacity+' inside</span></div><header class="top"><div><small>' + esc(new Date(data.now).toLocaleDateString('en-US', {
+  app.innerHTML = '<aside>' + brand + '<small>ATHLETIC CLUB</small><nav>' + pages.map(k => btn(icon(k) + k + (k === 'Inbox' && unread ? '<span aria-hidden="true"> (' + unread + ')</span>' : ''), 'nav', k, k === page ? 'on' : '')).join('') + '</nav><footer><b>' + esc(data.me.name) + '</b><br>' + role() + ' ' + btn('Sign out', 'logout', '', 'link') + '</footer></aside><main><div class="location">'+btn(siteName(data.preference.club)+' ▾','nav','Clubs','link')+'<span>'+site().inside+' / '+site().capacity+' inside</span></div><header class="top"><div><small>' + esc(new Date(data.now).toLocaleDateString('en-US', {
     weekday: 'long',
     month: 'long',
     day: 'numeric'

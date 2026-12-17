@@ -4,3 +4,5 @@
 !schema.sql
 !public/
 !vendor/
+!stripe.js
+!database.js
