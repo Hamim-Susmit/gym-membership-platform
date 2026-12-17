@@ -1,0 +1,6 @@
+*
+!server.js
+!store.js
+!schema.sql
+!public/
+!vendor/

@@ -1,0 +1,401 @@
+const $ = s => document.querySelector(s),
+  app = $('#app'),
+  modal = $('dialog');
+let data,
+  page = 'Overview',
+  demo = false,
+  stream,
+  timer,
+  toastTimer,
+  busy = false,
+  version = 0;
+const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;'
+})[c]);
+const money = n => new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD'
+}).format(n / 100);
+const date = t => t ? new Date(t).toLocaleDateString('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric'
+}) : '—';
+const time = t => new Date(t).toLocaleTimeString('en-US', {
+  hour: 'numeric',
+  minute: '2-digit'
+});
+const stamp = t => date(t) + ' · ' + time(t);
+const role = () => data.me.role,
+  owner = () => role() === 'Owner',
+  member = () => role() === 'Member',
+  trainer = () => role() === 'Trainer',
+  desk = () => owner() || role() === 'Staff';
+const who = id => esc([...data.members, ...data.team].find(m => m.id === id)?.name || '—');
+const status = m => !m.plan ? 'Unpaid' : m.state === 'Cancelled' ? 'Cancelled' : m.expires <= data.now ? 'Expired' : m.state;
+const inside = id => data.visits.some(v => v.uid === id && !v.departure);
+const badge = s => `<span class="badge ` + (['Booked', 'Active', 'Paid', 'Attended', 'Done', 'Inside'].includes(s) ? 'green' : '') + `">` + esc(s) + '</span>';
+const btn = (label, act, id = '', cls = '') => `<button type="button" class="` + cls + `" data-a="` + act + `" data-id="` + id + `">` + label + '</button>';
+const empty = s => '<p class="empty">' + s + '</p>';
+const panel = (title, body, action = '') => '<section><header><h3>' + title + '</h3>' + action + '</header>' + body + '</section>';
+const table = (heads, rows) => rows.length ? '<div class="scroll"><table><thead><tr>' + heads.split('|').map(h => '<th>' + h + '</th>').join('') + '</tr></thead><tbody>' + rows.map(row => '<tr>' + row.map(c => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>' : empty('No records yet.');
+const brand = '<div class="brand"><svg viewBox="0 0 40 32" width="39" aria-hidden="true"><path fill="currentColor" d="M0 30 17 1h9L9 30zm14 0L28 6l12 24H29l-2-7-4 7z"/></svg>PEAK</div>';
+const icons = {
+  Overview: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  Members: 'M16 21v-2a6 6 0 0 0-12 0v2 M14 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M17 4q6 3 0 7 M18 14q4 2 3 7',
+  Visits: 'M3 12h13m-5-5 5 5-5 5 M15 3h6v18h-6',
+  Classes: 'M3 5h18v16H3z M3 10h18 M8 3v4 M16 3v4 M8 15h3',
+  Billing: 'M2 5h20v14H2z M2 10h20 M6 15h4',
+  Training: 'M3 9v6 M6 6v12 M6 12h12 M18 6v12 M21 9v6',
+  Inbox: 'M3 5h18v14H3z M3 6l9 7 9-7',
+  Account: 'M19 21a7 7 0 0 0-14 0 M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+  Team: 'M12 2 3 6v6q0 6 9 10 9-4 9-10V6z M8 12l3 3 5-6'
+};
+const icon = k => '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="' + icons[k] + '"/></svg>';
+async function api(action, body) {
+  const r = await fetch('/api/' + action, body ? {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(body)
+  } : {});
+  const result = await r.json();
+  if (!r.ok) {
+    if (r.status === 401 && action !== 'login') login();
+    throw Error(result.error);
+  }
+  return result;
+}
+function toast(s) {
+  clearTimeout(toastTimer);
+  $('#toast').textContent = s;
+  toastTimer = setTimeout(() => $('#toast').textContent = '', 3700);
+}
+function login() {
+  version++;
+  modal.close();
+  data = null;
+  page = 'Overview';
+  app.innerHTML = '<main class="login"><div class="intro">' + brand + '<div><small>PEAK ATHLETIC CLUB</small><h1>Make every<br>rep count<span>.</span></h1></div><small>MEMBERSHIP & CLUB OPERATIONS</small></div><div class="signin"><h2>Welcome back</h2><p>Sign in to your club account.</p>' + form('login', input('Email', 'email', 'email') + input('Password', 'password', 'password'), 'Sign in →') + (demo ? '<hr><small>LOCAL DEMO · CHOOSE A ROLE</small><div class="roles">' + ['Owner', 'Staff', 'Trainer', 'Member'].map(r => btn(r, 'demo', r)).join('') + '</div><p>Sample data only. Payments are simulated.</p>' : '') + '</div></main>';
+}
+async function refresh() {
+  const v = ++version;
+  const next = await api('state');
+  if (v !== version) return;
+  data = next;
+  render();
+}
+function render() {
+  const pages = ['Overview', ...(desk() ? ['Members'] : []), ...(!trainer() ? ['Visits'] : []), 'Classes', ...(role() !== 'Staff' ? ['Training'] : []), ...(!trainer() ? ['Billing'] : []), ...(owner() ? ['Team'] : []), 'Inbox', 'Account'];
+  const unread = data.notices.filter(n => !n.seen).length;
+  app.innerHTML = '<aside>' + brand + '<small>ATHLETIC CLUB</small><nav>' + pages.map(k => btn(icon(k) + k + (k === 'Inbox' && unread ? ' (' + unread + ')' : ''), 'nav', k, k === page ? 'on' : '')).join('') + '</nav><footer><b>' + esc(data.me.name) + '</b><br>' + role() + ' ' + btn('Sign out', 'logout', '', 'link') + '</footer></aside><main><header class="top"><div><small>' + esc(new Date(data.now).toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric'
+  }).toUpperCase()) + '</small><h1>' + page + '</h1></div><div class="actions">' + (desk() ? btn('Scan pass', 'scan', '', 'dark') + btn('+ Member', 'create', 'Member', 'lime') : member() ? btn('My QR pass', 'pass', '', 'lime') : btn('+ Class', 'schedule', '', 'dark')) + '</div></header><div id="content"></div><p class="fine">' + (demo ? 'Local demo · Synthetic data · ' : '') + 'Manual ledger · No card processing · Times shown in your browser timezone</p></main>';
+  $('#content').innerHTML = {
+    Overview: overview,
+    Members: members,
+    Classes: classes,
+    Training: training,
+    Billing: billing,
+    Visits: visits,
+    Team: team,
+    Inbox: inbox,
+    Account: account
+  }[page]();
+}
+function stats(items) {
+  return '<div class="stats">' + items.map(([label, value, sub]) => '<section><small>' + label + '</small><strong>' + value + '</strong><span>' + sub + '</span></section>').join('') + '</div>';
+}
+function overview() {
+  const m = data.me,
+    upcoming = data.classes.filter(c => !c.cancelled && c.start > data.now);
+  if (trainer()) return stats([['Your classes', upcoming.filter(c => c.trainer === m.id).length, 'Upcoming'], ['Workouts', data.workouts.length, 'Assigned'], ['Completed', data.workouts.filter(x => x.done).length, 'Workouts']]) + classes() + training();
+  if (member()) return '<section class="pass"><small>MEMBER #' + m.id + '</small><h2>' + esc(m.name) + '</h2>' + badge(status(m)) + ' ' + esc(m.plan || 'No plan') + ' · Expires ' + date(m.expires) + '</section>' + stats([['Visits', data.visits.length, inside(m.id) ? 'Checked in' : 'All time'], ['Bookings', upcoming.filter(c => data.bookings.some(b => b.cid === c.id && b.status === 'Booked')).length, 'Upcoming'], ['Workouts', data.workouts.filter(w => !w.done).length, 'To complete']]) + panel('My schedule', classList(upcoming.filter(c => data.bookings.some(b => b.cid === c.id && b.status !== 'Cancelled'))), btn('Find classes →', 'nav', 'Classes')) + training();
+  const active = data.members.filter(m => status(m) === 'Active');
+  const days = Array.from({
+    length: 7
+  }, (_, i) => {
+    let d = new Date(data.now);
+    d.setDate(d.getDate() - 6 + i);
+    return d;
+  });
+  const counts = days.map(d => data.visits.filter(v => date(v.arrival) === date(+d)).length);
+  const max = Math.max(1, ...counts);
+  const chart = '<section class="chart"><header><h3>Check-ins</h3><small>LAST 7 DAYS</small></header><div class="bars">' + days.map((d, i) => '<div><svg viewBox="0 0 50 148"><text x="25" y="' + (135 - 115 * counts[i] / max) + '" text-anchor="middle">' + counts[i] + '</text><rect x="6" y="' + (145 - 115 * counts[i] / max) + '" width="38" height="' + (1 + 115 * counts[i] / max) + '" rx="5"/></svg>' + d.toLocaleDateString('en-US', {
+    weekday: 'short'
+  }) + '</div>').join('') + '</div></section>';
+  return stats([['Active members', active.length, 'Of ' + data.members.length + ' members'], ['In the club', data.visits.filter(v => !v.departure).length, counts[6] + ' visits today'], ['Due to renew', active.filter(m => m.expires <= data.now + 604800000).length, 'Within 7 days'], ['Net sales', money(data.payments.filter(p => !p.refunded && p.paid >= data.now - 2592000000).reduce((s, p) => s + p.cents, 0)), 'Last 30 days · by sale date']]) + '<div class="split">' + chart + panel('Up next', classList(upcoming.slice(0, 3), true), btn('Schedule →', 'nav', 'Classes', 'link')) + '</div>' + panel('Recent visits', visitTable(data.visits.slice(0, 5)), btn('View all →', 'nav', 'Visits', 'link'));
+}
+function members() {
+  return panel('Directory', '<div class="filters"><input id="search" aria-label="Search members" placeholder="Search by name, email or ID"><select id="filter" aria-label="Membership status"><option>All statuses</option>' + ['Active', 'Paused', 'Expired', 'Cancelled', 'Unpaid', 'Due within 7 days'].map(x => '<option>' + x + '</option>').join('') + '</select></div><div id="results">' + directory(data.members) + '</div>');
+}
+function directory(ms) {
+  return table('Member|Plan|Status|Expires|Front desk|', ms.map(m => [who(m.id) + '<small>#' + m.id + ' · ' + esc(m.email) + '</small>', esc(m.plan || '—'), badge(status(m)), date(m.expires), inside(m.id) ? btn('Check out', 'exit', m.id) : status(m) === 'Active' ? btn('Check in', 'enter', m.id) : '—', btn('Manage', 'manage', m.id, 'dark')]));
+}
+document.addEventListener('input', e => {
+  if (!['search', 'filter'].includes(e.target.id)) return;
+  const q = $('#search').value.toLowerCase(),
+    f = $('#filter').value;
+  $('#results').innerHTML = directory(data.members.filter(m => (m.name + ' ' + m.email + ' #' + m.id).toLowerCase().includes(q) && (f === 'All statuses' || status(m) === f || f === 'Due within 7 days' && status(m) === 'Active' && m.expires <= data.now + 604800000)));
+});
+function visitTable(vs) {
+  return table('Member|Arrival|Source|Departure|', vs.map(v => [who(v.uid), stamp(v.arrival), esc(v.source), v.departure ? stamp(v.departure) : badge('Inside'), !v.departure && desk() ? btn('Check out', 'exit', v.uid) : '']));
+}
+function visits() {
+  return panel('Visit history', visitTable(data.visits), btn('Export CSV', 'csv', 'visits'));
+}
+function classList(cs, compact = false) {
+  return cs.map(c => {
+    const n = data.counts.find(b => b.cid === c.id)?.n || 0;
+    const mine = member() && data.bookings.find(b => b.cid === c.id && b.status !== 'Cancelled');
+    const future = c.start > data.now;
+    const manage = desk() || c.trainer === data.me.id;
+    return '<article><div class="slot">' + time(c.start) + '<small>' + date(c.start).split(',')[0] + '</small></div><div class="grow"><b>' + esc(c.title) + '</b><small>' + who(c.trainer) + ' · ' + c.minutes + ' min</small></div>' + badge(c.cancelled ? 'Cancelled' : n + '/' + c.capacity) + (mine ? badge(mine.status) : '') + (compact || c.cancelled ? '' : member() && future ? btn(mine ? 'Leave' : n < c.capacity ? 'Book' : 'Join waitlist', mine ? 'leave' : 'book', c.id, 'dark') : manage ? btn('Roster', 'roster', c.id) : '') + '</article>';
+  }).join('') || empty('No classes here yet.');
+}
+function classes() {
+  const future = c => c.start > data.now && !c.cancelled;
+  return panel('Upcoming classes', classList(data.classes.filter(future)), member() ? '' : btn('+ Schedule', 'schedule')) + panel('Past & cancelled', classList(data.classes.filter(c => !future(c)).reverse()));
+}
+function training() {
+  return panel('Workout plans', data.workouts.map(w => '<article><div class="grow"><b>' + esc(w.title) + '</b><small>' + who(w.trainer) + ' → ' + who(w.uid) + ' · ' + date(w.created) + '</small><p>' + esc(w.instructions) + '</p></div>' + (w.done ? badge('Done') + ' ' + date(w.done) : member() ? btn('Complete', 'complete', w.id) : badge('Assigned')) + '</article>').join('') || empty('No assignments.'), trainer() ? btn('+ Assign', 'workout') : '');
+}
+function billing() {
+  return panel('Plans', data.plans.map(p => '<article><b class="grow">' + esc(p.name) + '</b>' + money(p.cents) + ' / ' + p.days + ' days</article>').join(''), owner() ? btn('Add or edit', 'plan') : '') + panel('Receipts', table('Receipt|Member|Plan|Recorded|Amount|State|', data.payments.map(p => ['#' + p.id, who(p.uid), esc(p.plan), date(p.paid), money(p.cents), badge(p.refunded ? 'Refunded' : 'Paid'), btn('Receipt', 'receipt', p.id) + (owner() && !p.refunded ? btn('Refund', 'refund', p.id) : '')])), btn('Export CSV', 'csv', 'payments'));
+}
+function team() {
+  return panel('Club team', table('Name|Role', data.team.map(m => [esc(m.name), m.role])), btn('+ Staff', 'create', 'Staff') + btn('+ Trainer', 'create', 'Trainer')) + panel('Activity log', table('Time|Actor|Action|Reference', data.audit.map(a => [stamp(a.created), who(a.actor), esc(a.action), esc(a.target)])), btn('Export CSV', 'csv', 'audit'));
+}
+function inbox() {
+  return panel('Messages', data.notices.map(n => '<article><div class="grow">' + esc(n.body) + '<small>' + stamp(n.created) + '</small></div>' + (n.seen ? '' : badge('New')) + '</article>').join('') || empty('No messages.'), btn('Mark read', 'read') + (owner() ? btn('Message members', 'announce') : ''));
+}
+function account() {
+  return panel(esc(data.me.email), form('profile', input('Name', 'name', 'text', data.me.name) + input('Phone', 'phone', 'tel', data.me.phone, 'optional')) + form('password', input('Current password', 'current', 'password') + input('New password', 'password', 'password', '', 'minlength="10"'), 'Change password & sign out') + btn('Sign out', 'logout'));
+}
+function input(label, name, type = 'text', value = '', attr = '') {
+  return '<label>' + label + '<input name="' + name + '" type="' + type + '" value="' + esc(value) + '" ' + (attr === 'optional' ? '' : 'required ' + attr) + '></label>';
+}
+function select(label, name, options) {
+  return '<label>' + label + '<select name="' + name + '" required>' + options.map(([id, s]) => '<option value="' + esc(id) + '">' + esc(s) + '</option>').join('') + '</select></label>';
+}
+function form(action, fields, label = 'Save') {
+  return '<form data-action="' + action + '">' + fields + '<button class="dark">' + label + '</button><output></output></form>';
+}
+function show(title, body) {
+  stop();
+  modal.innerHTML = '<header><h3>' + title + '</h3>' + btn('Close', 'close') + '</header>' + body + '<p id="err" role="alert"></p>';
+  if (!modal.open) modal.showModal();
+}
+function stop() {
+  clearInterval(timer);
+  stream?.getTracks().forEach(t => t.stop());
+  stream = null;
+}
+modal.onclose = stop;
+function fail(e) {
+  if (modal.open) $('#err').textContent = e.message;else toast(e.message);
+}
+async function change(action, body = {}) {
+  if (busy) return;
+  busy = true;
+  try {
+    const r = await api(action, body);
+    modal.close();
+    if (['logout', 'password'].includes(action)) {
+      login();
+      return;
+    }
+    await refresh();
+    if (action === 'create' && body.role === 'Member') manage(r.id);
+    toast(r.message || {
+      login: 'Welcome back',
+      enter: 'Checked in',
+      exit: 'Checked out',
+      book: 'Booked'
+    }[action] || 'Saved');
+  } finally {
+    busy = false;
+  }
+}
+document.addEventListener('submit', e => {
+  e.preventDefault();
+  const f = e.target,
+    b = Object.fromEntries(new FormData(f));
+  for (const k of ['uid', 'trainer', 'minutes', 'capacity', 'days', 'cid']) if (k in b) b[k] = Number(b[k]);
+  if (b.start) b.start = new Date(b.start).getTime();
+  if (b.price) b.cents = Math.round(Number(b.price) * 100);
+  change(f.dataset.action, b).catch(fail);
+});
+function manage(id) {
+  const m = data.members.find(x => x.id === id),
+    s = status(m);
+  show(who(id), '<p>' + esc(m.email) + ' · ' + esc(m.phone) + '</p>' + badge(s) + ' ' + esc(m.plan) + ' · ' + date(m.expires) + '<p>Visits: ' + data.visits.filter(v => v.uid === id).length + '</p>' + (['Paused', 'Active'].includes(s) ? btn(s === 'Paused' ? 'Resume' : 'Pause', s === 'Paused' ? 'Active' : 'Paused', id) + btn('Cancel membership', 'Cancelled', id) : '') + (s !== 'Paused' ? form('sell', input('', 'uid', 'hidden', id) + select('Record an offline payment', 'plan', data.plans.map(p => [p.name, p.name + ' · ' + money(p.cents) + ' / ' + p.days + ' days'])) + '<p>No card will be charged. Renewals extend active terms. A new plan name takes effect immediately.</p>', 'Record payment & activate') : '<p>Resume to renew. Pausing does not extend expiry.</p>'));
+}
+function roster(id) {
+  const c = data.classes.find(c => c.id === id),
+    future = c.start > data.now;
+  show(esc(c.title), '<p>' + stamp(c.start) + '</p>' + data.bookings.filter(b => b.cid === id && b.status !== 'Cancelled').map(b => '<article><b class="grow">' + who(b.uid) + '</b>' + badge(b.status) + (!future && b.status === 'Booked' ? btn('Present', 'Attended', b.uid) + btn('Absent', 'Missed', b.uid) : future && desk() ? btn('Remove', 'remove', b.uid) : '') + '</article>').join('') + (future && desk() ? form('book', input('', 'cid', 'hidden', id) + pickMember(), 'Book or waitlist') : '') + (future ? btn('Cancel class', 'cancelClass', id) : ''));
+  modal.dataset.cid = id;
+}
+const pickMember = () => select('Member', 'uid', data.members.map(m => [m.id, m.name + ' #' + m.id]));
+async function scan() {
+  show('Check in by pass', '<video hidden muted playsinline></video><p id="camera">Enter the code below or allow camera access.</p>' + form('enter', input('Pass code', 'code'), 'Check in'));
+  const video = $('video');
+  try {
+    if (!window.BarcodeDetector) throw Error();
+    const detector = new BarcodeDetector({
+      formats: ['qr_code']
+    });
+    const live = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: 'environment'
+      }
+    });
+    if (!modal.open || video !== $('video')) {
+      live.getTracks().forEach(t => t.stop());
+      return;
+    }
+    stream = live;
+    video.srcObject = live;
+    await video.play();
+    video.hidden = false;
+    timer = setInterval(async () => {
+      try {
+        const [read] = await detector.detect(video);
+        if (read && modal.open && video === $('video')) {
+          stop();
+          await change('enter', {
+            code: read.rawValue
+          });
+        }
+      } catch (e) {
+        stop();
+        fail(e);
+      }
+    }, 350);
+  } catch {
+    if ($('#camera')) $('#camera').textContent = 'Camera scanning unavailable. Paste the member’s pass code.';
+  }
+}
+async function pass() {
+  const r = await api('pass', {}),
+    n = r.modules.length + 8;
+  const path = r.modules.map((row, y) => row.map((on, x) => on ? 'M' + (x + 4) + ' ' + (y + 4) + 'h1v1h-1z' : '').join('')).join('');
+  show('Member pass', '<svg class="qr" viewBox="0 0 ' + n + ' ' + n + '" shape-rendering="crispEdges"><path d="' + path + '"/></svg><code>' + r.code + '</code><p id="ttl">Single use · 120 seconds</p>' + btn('New pass', 'pass'));
+  timer = setInterval(() => {
+    const left = Math.ceil((r.expires - Date.now()) / 1000);
+    $('#ttl').textContent = left > 0 ? 'Single use · ' + left + ' seconds' : 'Expired · request a new pass';
+    if (left <= 0) {
+      $('.qr').remove();
+      $('code').remove();
+      stop();
+    }
+  }, 1000);
+}
+function csv(k) {
+  const rows = data[k];
+  if (!rows.length) return toast('Nothing to export.');
+  const keys = Object.keys(rows[0]);
+  const quote = x => '"' + String(x ?? '').replace(/^[\s]*[=+@-]/, s => "'" + s).replaceAll('"', '""') + '"';
+  const text = [keys, ...rows.map(r => keys.map(key => r[key] && ['paid', 'prior', 'refunded', 'arrival', 'departure', 'created'].includes(key) ? new Date(r[key]).toISOString() : r[key]))].map(row => row.map(quote).join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {
+    type: 'text/csv'
+  }));
+  a.download = k + '.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+async function click(a, key) {
+  const id = Number(key);
+  switch (a) {
+    case 'close':
+      return modal.close();
+    case 'nav':
+      page = key;
+      render();
+      window.scrollTo(0, 0);
+      return refresh();
+    case 'demo':
+      return change('login', {
+        email: key.toLowerCase() + '@peak.test',
+        password: 'PeakDemo24!'
+      });
+    case 'manage':
+      return manage(id);
+    case 'roster':
+      return roster(id);
+    case 'scan':
+      return scan();
+    case 'pass':
+      return pass();
+    case 'csv':
+      return csv(key);
+    case 'create':
+      return show('New ' + key.toLowerCase(), form('create', input('', 'role', 'hidden', key) + input('Full name', 'name') + input('Email', 'email', 'email') + input('Initial password · 10+ characters', 'password', 'password', '', 'minlength="10"'), 'Create account'));
+    case 'schedule':
+      return show('Schedule a class', form(a, input('Class name', 'title') + (trainer() ? '' : select('Trainer', 'trainer', data.team.filter(t => t.role === 'Trainer').map(t => [t.id, t.name]))) + input('Starts at', 'start', 'datetime-local') + input('Duration in minutes', 'minutes', 'number', 45, 'min="10" max="240"') + input('Capacity · use 1 for private training', 'capacity', 'number', 12, 'min="1" max="200"')));
+    case 'workout':
+      return show('Assign workout', form(a, pickMember() + input('Title', 'title') + '<label>Instructions<textarea maxlength="1000" name="instructions" required></textarea></label>'));
+    case 'plan':
+      return show('Plan settings', form(a, input('Plan name · use an existing name to update', 'name') + input('Price in USD', 'price', 'number', '', 'min="0.01" step="0.01"') + input('Term in days', 'days', 'number', 30, 'min="1" max="730"')));
+    case 'announce':
+      return show('Message all members', form(a, '<textarea aria-label="Message" name="body" maxlength="500" required></textarea>', 'Post to member inboxes'));
+    case 'receipt':
+      {
+        const p = data.payments.find(p => p.id === id);
+        return show('Receipt #' + id, '<h2>' + money(p.cents) + '</h2><p>' + who(p.uid) + ' · ' + esc(p.plan) + '</p><p>' + stamp(p.paid) + '</p><p>' + (p.refunded ? 'Refunded ' + stamp(p.refunded) : 'Recorded as paid') + '</p>Manual ledger · No online payment');
+      }
+    case 'Paused':
+    case 'Active':
+    case 'Cancelled':
+      if (a === 'Active' || confirm('Change status to ' + a + '? Future bookings will be released.')) return change('status', {
+        uid: id,
+        state: a
+      });
+      return;
+    case 'Attended':
+    case 'Missed':
+      return change('attendance', {
+        uid: id,
+        cid: Number(modal.dataset.cid),
+        status: a
+      });
+    case 'remove':
+      return change('leave', {
+        uid: id,
+        cid: Number(modal.dataset.cid)
+      });
+    case 'refund':
+      if (!confirm('Reverse this sale and restore the previous term? Any uncovered future bookings will be released.')) return;
+      break;
+    case 'cancelClass':
+      if (!confirm('Cancel class and notify participants?')) return;
+      break;
+  }
+  return change(a, {
+    id,
+    uid: id,
+    cid: id
+  });
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-a]');
+  if (b) click(b.dataset.a, b.dataset.id).catch(fail);
+});
+setInterval(() => {
+  if (data && !modal.open && !busy && !document.hidden && ['Overview', 'Visits', 'Classes'].includes(page)) refresh().catch(fail);
+}, 15000);
+fetch('/health').then(r => r.json()).then(r => {
+  demo = r.demo;
+  return refresh();
+}).catch(e => {
+  if (!app.innerHTML) fail(e);
+});

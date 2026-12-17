@@ -1,0 +1,40 @@
+# HTTP API
+
+Use JSON with Content-Type application/json on every POST. The same-origin browser includes the session cookie automatically. Responses are JSON. Successful mutations return 200 and an object. Read the new state after a mutation. Failures return an error string and status 400 (validation), 401 (session), 403 (permissions), 404 (unknown), 409 (state conflict), 413 (size) or 429 (login attempts). Times are epoch milliseconds. IDs and cents are integers.
+
+| Method and path | Body or response | Access |
+| --- | --- | --- |
+| GET /health | ok, demo | Public |
+| POST /api/login | email, password | Public, sets 8-hour cookie |
+| POST /api/logout | {} | Clears current cookie |
+| GET /api/state | me, now, plans, members, team, visits, classes, bookings, counts, payments, workouts, notices, audit | Signed in, role filtered |
+| POST /api/profile | name, phone | Own profile |
+| POST /api/password | current, password | Revokes all own sessions and passes |
+| POST /api/create | name, email, password, role | Owner creates Staff, Trainer or Member. Staff creates Member |
+| POST /api/plan | name, cents, days | Owner. Same name updates pricing |
+| POST /api/sell | uid, plan | Staff or owner |
+| POST /api/refund | id of payment | Owner |
+| POST /api/status | uid, state (Paused, Active or Cancelled) | Staff or owner |
+| POST /api/pass | {} returns code, modules, expires | Active member. Replaces prior pass |
+| POST /api/enter | code or uid | Staff or owner |
+| POST /api/exit | uid | Staff or owner |
+| POST /api/schedule | title, trainer, start, minutes, capacity | Staff, owner or trainer. Trainer identity overrides trainer field |
+| POST /api/cancelClass | cid | Staff, owner or assigned trainer |
+| POST /api/book or /api/leave | cid and optional uid | Member acts on self. Staff and owner supply uid |
+| POST /api/attendance | cid, uid, status (Attended or Missed) | Assigned trainer, staff or owner after start |
+| POST /api/workout | uid, title, instructions | Trainer |
+| POST /api/complete | id of workout | Assigned member |
+| POST /api/announce | body | Owner to all members |
+| POST /api/read | {} | Mark own notices read |
+
+Members receive only their own transactions, assignments, bookings, visits and contacts. All users can see team names and class totals. Trainers can see member names and membership status, their own class rosters and their own assignments. Staff can see billing and contact details but cannot refund, edit plans or access workout notes. The owner can see all workouts and the audit trail. The inbox snapshot includes the most recent 50 notices.
+
+Example using a temporary cookie file on localhost with demo data:
+
+```sh
+jar=$(mktemp)
+curl -s -c "$jar" -H 'Content-Type: application/json' -d '{"email":"member@peak.test","password":"PeakDemo24!"}' http://127.0.0.1:3000/api/login
+curl -s -b "$jar" http://127.0.0.1:3000/api/state
+curl -s -b "$jar" -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:3000/api/logout
+rm "$jar"
+```
