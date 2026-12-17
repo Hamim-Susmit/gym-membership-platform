@@ -1,0 +1,76 @@
+{
+  "source": "Synthetic fixture \u00b7 simulated days 0\u2013364",
+  "completed_days_before_utc_day": 365,
+  "observations": {
+    "visits": 25109,
+    "sales": 3472
+  },
+  "segments": {
+    "Frequent": 45,
+    "No recent visit": 66,
+    "Occasional": 62,
+    "Slowing": 74
+  },
+  "retention_by_28_day_period": [
+    {
+      "first_visit_period": 0,
+      "eligible": 88,
+      "return_days_28_to_55": 0.852
+    },
+    {
+      "first_visit_period": 1,
+      "eligible": 110,
+      "return_days_28_to_55": 0.891
+    },
+    {
+      "first_visit_period": 2,
+      "eligible": 96,
+      "return_days_28_to_55": 0.875
+    },
+    {
+      "first_visit_period": 3,
+      "eligible": 113,
+      "return_days_28_to_55": 0.867
+    },
+    {
+      "first_visit_period": 4,
+      "eligible": 93,
+      "return_days_28_to_55": 0.774
+    },
+    {
+      "first_visit_period": 5,
+      "eligible": 91,
+      "return_days_28_to_55": 0.835
+    }
+  ],
+  "no_visit_next_28_days": {
+    "status": "Evaluated",
+    "train_n": 314,
+    "test_n": 274,
+    "no_visit_rate": 0.3394,
+    "roc_auc": 0.9408,
+    "recency_only_auc": 0.9552,
+    "brier_score": 0.0647
+  },
+  "gross_sales_next_90_days": {
+    "status": "Evaluated",
+    "train_n": 535,
+    "test_n": 365,
+    "gross_receipts_mae_usd": 46.48,
+    "training_mean_mae_usd": 83.92
+  },
+  "arrival_forecast": {
+    "four_week_mae": 6.17,
+    "previous_week_mae": 7.64,
+    "selected": "four_week_mean",
+    "next_seven_daily_arrivals": [
+      56,
+      33,
+      41,
+      51,
+      52,
+      56,
+      52
+    ]
+  }
+}

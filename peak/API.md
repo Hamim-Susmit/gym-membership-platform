@@ -57,3 +57,33 @@ The state response includes clubs with occupancy, the selected preference, guest
 | /api/webhook | Unmodified JSON and Stripe-Signature header | Stripe |
 
 The server validates the exact webhook body and a five-minute signature window. Duplicate invoice IDs never create a second receipt.
+
+## Member wellness
+
+These POST commands are restricted to the logged-in member. No supplied user ID can redirect a journal entry. Session state returns the member's own meals, logs, activity summaries, activity types, movement instructions and routines. Use a device-local YYYY-MM-DD value for localday.
+
+| Path | Request |
+| --- | --- |
+| /api/foods | q, two to 90 characters. Each result contains ID, name, kcal, protein, carbs and fat per 100 grams |
+| /api/meal | localday, meal (Breakfast, Lunch, Dinner or Snack), grams, food (numeric catalog ID). For custom labels replace food with name, kcal, protein, carbs and fat per 100 g |
+| /api/water | localday, ml |
+| /api/removeEntry | id of a food or water entry |
+| /api/log | title, minutes, effort from 1 to 10. Optional kg and activity index for a population-based estimate |
+| /api/removeLog | id of your workout |
+| /api/healthSync | localday, source (Apple Health, Health Connect or Manual), consent set to true and at least one non-null quantity (steps, active). Active uses kcal. Replaces the entire day |
+| /api/eraseHealth | Empty object. Deletes all saved daily summaries from this member account |
+
+Device values are self-reported by the client. Do not use them as proof of identity, physical performance or eligibility.
+
+## Equipment and operations
+
+| Path | Request and permission |
+| --- | --- |
+| /api/machine | label, zone. Owner only |
+| /api/use | id. Active member checked into this location |
+| /api/returnMachine | id. Occupant or desk |
+| /api/report | id, issue. Team or checked-in member |
+| /api/repair | id. Staff or owner |
+| /api/expense | description, cents. Owner only |
+| /api/trial | uid. Staff or owner. New member only |
+| /api/favorite | id of trainer. Toggles own favorite |

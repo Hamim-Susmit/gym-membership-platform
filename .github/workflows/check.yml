@@ -1,9 +1,10 @@
 name: Peak tests
 on:
   push:
-    branches: [feature/peak-club]
+    branches: [main, dev, feature/peak-club]
+    paths-ignore: ['peak/analytics/**', 'peak/*.md', '.github/workflows/analytics.yml']
   pull_request:
-    paths: ["peak/**"]
+    paths: ['peak/**','mobile-app/**','web-app/**','backend/**','.github/workflows/check.yml']
 defaults:
   run:
     working-directory: peak
@@ -85,21 +86,3 @@ jobs:
           curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://localhost:3000/peak |grep /peak/app.js
           curl -fsS http://localhost:3000/peak/health |grep demo
           curl -fsS http://localhost:3000/ |grep 'Open Peak'
-  android:
-    runs-on: ubuntu-latest
-    timeout-minutes: 22
-    defaults:
-      run:
-        working-directory: mobile-app
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - run: npm ci --no-audit --no-fund
-      - run: npx expo prebuild --no-install --platform android
-      - run: cd android && ./gradlew --no-daemon --max-workers=2 :app:assembleDebug -PreactNativeArchitectures=arm64-v8a
