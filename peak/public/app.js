@@ -57,7 +57,7 @@ const icons = {
 };
 const icon = k => '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="' + icons[k] + '"/></svg>';
 async function api(action, body) {
-  const r = await fetch('/api/' + action, body ? {
+  const r = await fetch(basePath+'/api/' + action, body ? {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json'
@@ -421,7 +421,8 @@ document.addEventListener('click', e => {
 setInterval(() => {
   if (data && !modal.open && !busy && !document.hidden && ['Overview', 'Visits', 'Classes','Clubs'].includes(page)) refresh().catch(fail);
 }, 15000);
-fetch('/health').then(r => r.json()).then(r => {
+const basePath=location.pathname.startsWith('/peak')?'/peak':'';
+fetch(basePath+'/health').then(r => r.json()).then(r => {
   demo = r.demo;
   return refresh();
 }).catch(e => {

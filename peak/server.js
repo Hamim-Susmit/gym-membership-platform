@@ -32,13 +32,14 @@ function start({
       if (req.method === 'GET' && Object.hasOwn(files, path)) {
         const [name, type] = files[path];
         res.setHeader('Content-Type', type + '; charset=utf-8');
-        return res.end(fs.readFileSync(__dirname + '/public/' + name));
+        const file = fs.readFileSync(__dirname + '/public/' + name);
+        return res.end(name==='index.html' && process.env.PEAK_PREFIX==='/peak'?file.toString().replaceAll('="/','="/peak/'):file);
       }
       if (path === '/health') return send({
         ok: true,
         demo
       });
-      const key = req.headers.cookie?.match(/(?:^|; )peak=([0-9a-f]{48})/)?.[1] || '';
+      const key = req.headers.authorization?.match(/^Bearer ([0-9a-f]{48})$/)?.[1] || req.headers.cookie?.match(/(?:^|; )peak=([0-9a-f]{48})/)?.[1] || '';
       if (req.method === 'GET' && path === '/api/state') return send(await store.snapshot(await store.session(key)));
       if (req.method !== 'POST' || !path.startsWith('/api/')) return send({
         error: 'Not found'
@@ -76,6 +77,7 @@ function start({
         const next = await store.login(body.email, body.password);
         attempts.delete(ip);
         await store.logout(key);
+        if(body.native===true)return send({token:next});
         cookie(next);
         return send({});
       }

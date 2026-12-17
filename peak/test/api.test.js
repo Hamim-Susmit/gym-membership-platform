@@ -245,7 +245,7 @@ test('logout and password rotation revoke sessions', async () => {
 });
 test('render all four roles against live API responses in a minimal DOM harness', async () => {
   const vm = require('node:vm');
-  const src = require('node:fs').readFileSync(__dirname + '/../public/app.js', 'utf8').split("fetch('/health')")[0];
+  const src = require('node:fs').readFileSync(__dirname + '/../public/app.js', 'utf8').split("const basePath=")[0];
   for (const account of [owner, trainer, staff, member]) {
     const fixture = await account('state');
     const nodes = {};
@@ -413,4 +413,11 @@ test('Stripe checkout, signed paid invoice, replay and subscription cancellation
     await send('customer.subscription.deleted',{id:'sub_123'},'evt3')
     assert.equal((await db.snapshot(m)).billing.status,'ended')
   }finally{global.fetch=original;process.env=env;await db.close()}
+})
+test('native bearer authentication works without cookies and revokes on logout',async()=>{
+  const {token}=await client()('login',{email:'member@peak.test',password:'PeakDemo24!',native:true})
+  const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'}
+  assert.equal((await fetch(base+'state',{headers})).status,200)
+  await fetch(base+'logout',{headers,method:'POST',body:'{}'})
+  assert.equal((await fetch(base+'state',{headers})).status,401)
 })

@@ -49,3 +49,33 @@ jobs:
           node-version: 24
       - run: cd ../backend && npm install --no-audit --no-fund && npm run prisma:generate
       - run: npm test
+  native:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install --legacy-peer-deps --no-audit --no-fund
+      - run: git diff --stat package-lock.json && git diff package-lock.json |head -160
+      - run: npx tsc --noEmit --skipLibCheck --jsx react-native --esModuleInterop --target es2022 --moduleResolution node Peak.tsx
+      - run: EXPO_PUBLIC_PEAK_URL=https://example.test npx expo export --platform android --max-workers 2 && EXPO_PUBLIC_PEAK_URL=https://example.test npx expo export --platform ios --max-workers 2
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: cd ../web-app && npm install --no-audit --no-fund
+      - name: Check Next.js integration
+        run: |
+          DB_FILE=:memory: PEAK_PREFIX=/peak PORT=3900 node server.js &
+          cd ../web-app
+          PEAK_ORIGIN=http://127.0.0.1:3900 npm run dev &
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://localhost:3000/peak |grep /peak/app.js
+          curl -fsS http://localhost:3000/peak/health |grep demo
+          curl -fsS http://localhost:3000/ |grep 'Open Peak'
