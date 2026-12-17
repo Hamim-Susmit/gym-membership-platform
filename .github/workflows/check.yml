@@ -87,3 +87,14 @@ jobs:
           curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://localhost:3000/peak |grep /peak/app.js
           curl -fsS http://localhost:3000/peak/health |grep demo
           curl -fsS http://localhost:3000/ |grep 'Open Peak'
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start private SQLite container
+        run: |
+          docker build -t peak-ci .
+          docker run -d --name peak-smoke -p 127.0.0.1:3399:3000 -e OWNER_EMAIL=owner@ci.test -e OWNER_PASSWORD="$(openssl rand -hex 24)" peak-ci
+          trap 'docker rm -f peak-smoke' EXIT
+          curl --retry 15 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:3399/health | grep '"demo":false'
+          curl -fsS http://127.0.0.1:3399/api/catalog | grep '"registration":false'

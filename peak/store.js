@@ -133,7 +133,7 @@ async function open(file, demo = false, credentials = process.env) {
     const site=bound||(await preference(u.id)).club
     const extra=await enterprise.state(u,site)
     if(bound) return {
-      ...extra,me:u,bound,visits:[],classes:[],workouts:[],bookings:[],counts:[],now:Date.now(),preference:{club:bound},
+      ...extra,shifts:extra.shifts.filter(s=>s.club===bound),me:u,bound,visits:[],classes:[],workouts:[],bookings:[],counts:[],now:Date.now(),preference:{club:bound},
       clubs:[{...await one('SELECT * FROM clubs WHERE id=?',bound),inside:await occupancy(bound)}],
       team:[u],members:[],notices:await all('SELECT * FROM notices WHERE uid=? ORDER BY id DESC LIMIT 50',u.id),
       equipment:await all("SELECT id,label,zone,club,issue,CASE WHEN issue IS NOT NULL THEN 'Maintenance' WHEN occupant IS NULL THEN 'Available' ELSE 'In use' END AS state FROM equipment WHERE club=?",bound),

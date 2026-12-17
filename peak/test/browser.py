@@ -94,7 +94,14 @@ with sync_playwright() as p:
     guest=browser.new_page(viewport={"width":390,"height":880})
     guest.set_default_timeout(5000)
     guest.goto("http://127.0.0.1:3000/discover")
-    click(guest,"Start free trial →")
+    guest.get_by_role('searchbox',name='Search locations and amenities').fill('Harbor')
+    assert guest.locator('.place:visible').count()==1
+    guest.get_by_role('button',name='Start free trial →').focus()
+    guest.keyboard.press('Enter')
+    assert guest.locator('dialog').is_visible()
+    guest.keyboard.press('Escape')
+    assert not guest.locator('dialog').is_visible()
+    guest.get_by_role('button',name='Start free trial →').click()
     for key,value in dict(name="Trial",email="trialbrowser@peak.test",password="sample-password").items():
         guest.locator(f"dialog [name={key}]").fill(value)
     guest.locator("dialog [name=accept]").check()
