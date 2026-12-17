@@ -6,3 +6,5 @@
 !vendor/
 !stripe.js
 !database.js
+!wellness.js
+!foods.json

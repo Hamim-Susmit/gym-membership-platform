@@ -117,6 +117,7 @@ async function open(file, demo = false) {
     check(s, 'Please sign in.', 401);
     return await user(s.uid);
   }
+  const wellness=require('./wellness')({one,all,run,update,check,number,field});
   async function snapshot(u) {
     const member = u.role === 'Member',
       trainer = u.role === 'Trainer',
@@ -130,7 +131,8 @@ async function open(file, demo = false) {
         inside: await occupancy(c.id)
       }))),
       guests: trainer ? [] : await all('SELECT * FROM guests WHERE ? IS NULL OR uid=? ORDER BY id DESC', uid, uid),
-      logs: member ? await all('SELECT * FROM logs WHERE uid=? ORDER BY created DESC', u.id) : [],
+      ...(member ? await wellness.state(u.id) : {}),
+      logs: member ? await all('SELECT l.*,e.kcal,e.activity FROM logs l LEFT JOIN expenditure e ON l.id=e.logid WHERE l.uid=? ORDER BY l.created DESC', u.id) : [],
       billing: (await one('SELECT status FROM customers WHERE uid=?', u.id)) || null,
       checkout: !demo && !!(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET && process.env.APP_URL),
       now: Date.now(),
@@ -190,6 +192,10 @@ async function open(file, demo = false) {
       ref = u.id;
     const site = (await preference(u.id)).club;
     const location = await one('SELECT * FROM clubs WHERE id=?', site);
+    if(wellness.actions.has(action)||action==='log'){
+      allow(member);
+      return action==='log'?wellness.log(u.id,b):wellness.change(u.id,action,b);
+    }
     switch (action) {
       case 'club':
         {
@@ -213,10 +219,6 @@ async function open(file, demo = false) {
       case 'goal':
         allow(member);
         await run('INSERT INTO preferences(uid,club,goal) VALUES(?,?,?) ON CONFLICT(uid) DO UPDATE SET goal=excluded.goal', u.id, site, number(b.goal, 1, 14));
-        break;
-      case 'log':
-        allow(member);
-        ref = await run('INSERT INTO logs(uid,title,minutes,effort,created) VALUES(?,?,?,?,?)', u.id, field(b.title), number(b.minutes, 1, 600), number(b.effort, 1, 10), now);
         break;
       case 'guest':
         allow(member);

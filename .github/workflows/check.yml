@@ -60,6 +60,12 @@ jobs:
         with:
           node-version: 20
       - run: npm ci --no-audit --no-fund
+      - name: Verify Health Connect native wiring
+        run: |
+          npx expo prebuild --no-install --platform android
+          grep READ_ACTIVE_CALORIES_BURNED android/app/src/main/AndroidManifest.xml
+          grep READ_STEPS android/app/src/main/AndroidManifest.xml
+          grep setPermissionDelegate android/app/src/main/java/com/peakathleticclub/member/MainActivity.kt
       - run: npx tsc --noEmit --skipLibCheck --jsx react-native --esModuleInterop --target es2022 --moduleResolution node Peak.tsx
       - run: EXPO_PUBLIC_PEAK_URL=https://example.test npx expo export --platform android --max-workers 2 && EXPO_PUBLIC_PEAK_URL=https://example.test npx expo export --platform ios --max-workers 2
   web:

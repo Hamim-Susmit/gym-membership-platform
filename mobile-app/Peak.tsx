@@ -1,3 +1,4 @@
+import Wellness,{WellnessData} from './Wellness'
 import React,{useState,useEffect,useRef} from 'react'
 import {SafeAreaView,Text,TextInput,ScrollView,View,Pressable,StyleSheet,Alert,RefreshControl,Linking} from 'react-native'
 import {CameraView,useCameraPermissions} from 'expo-camera'
@@ -6,7 +7,7 @@ import * as Secure from 'expo-secure-store'
 const url=process.env.EXPO_PUBLIC_PEAK_URL!
 const key='peak.session'
 type Person={id:number,name:string,role:string,plan:string,state:string,expires:number}
-type State={
+type State=WellnessData & {
   me:Person;members:Person[];preference:{club:number};clubs:{id:number,name:string,inside:number,capacity:number}[]
   visits:{uid:number,departure:number|null,arrival:number,club:number}[]
   classes:{id:number,title:string,start:number,capacity:number,club:number,cancelled:number}[]
@@ -64,7 +65,7 @@ export default function Peak(){
   const club=state.preference.club
   return <SafeAreaView style={s.page}><ScrollView refreshControl={<RefreshControl refreshing={pending} onRefresh={()=>run()}/>}>
     <View style={s.card}><Text style={s.heading}>{me.name}</Text><Text>{me.role} · {me.plan||'Peak'} {member?(me.expires>Date.now()?me.state:'Inactive'):''}</Text>
-    <ScrollView horizontal>{['Club','Classes','Training','Inbox'].map(k=><Button key={k} text={k===tab?'• '+k:k} onPress={()=>{select(k);scan(false);void run()}}/>)}</ScrollView></View>
+    <ScrollView horizontal>{['Club','Classes','Training',...(member?['Nutrition','Devices']:[]),'Inbox'].map(k=><Button key={k} text={k===tab?'• '+k:k} onPress={()=>{select(k);scan(false);void run()}}/>)}</ScrollView></View>
     {tab==='Club'&&<View style={s.card}>
       {state.clubs.map(c=><Button key={c.id} text={(club===c.id?'✓ ':'')+c.name+' · '+c.inside+'/'+c.capacity} onPress={()=>run('choose',{club:c.id})}/>)}
       {member&&<Button text="Generate two-minute pass" onPress={()=>run('pass')}/>}
@@ -84,6 +85,7 @@ export default function Peak(){
         {member?<Button text={b?b.status+' · Leave':count>=c.capacity?'Join waitlist':'Reserve'} onPress={()=>run(b?'leave':'book',{cid:c.id})}/>:state.bookings.filter(x=>x.cid===c.id&&x.status!=='Cancelled').map(x=><Text key={x.uid}>{state.members.find(m=>m.id===x.uid)?.name} · {x.status}</Text>)}
       </View>
     })}
+    {member&&<Wellness key={tab} tab={tab} data={state} run={run} api={api}/>}
     {tab==='Training'&&state.workouts.map(w=><View key={w.id} style={s.card}><Text style={s.bold}>{w.title}</Text><Text>{w.instructions}</Text>{member&&!w.done&&<Button text="Complete" onPress={()=>run('complete',{id:w.id})}/>}</View>)}
     {tab==='Inbox'&&<View style={s.card}>{state.notices.map(n=><Text key={n.id}>{n.body}</Text>)}<Button text="Mark read" onPress={()=>run('read')}/></View>}
     <View style={s.card}><Button text="Open full web dashboard" onPress={()=>Linking.openURL(url)}/><Button text="Sign out" onPress={()=>run('logout')}/></View>

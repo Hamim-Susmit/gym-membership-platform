@@ -421,3 +421,53 @@ test('native bearer authentication works without cookies and revokes on logout',
   await fetch(base+'logout',{headers,method:'POST',body:'{}'})
   assert.equal((await fetch(base+'state',{headers})).status,401)
 })
+
+test('nutrition search, measured portions, custom labels, water and account ownership',async()=>{
+  const localday=new Date().toISOString().slice(0,10)
+  const {results}=await member('foods',{q:'raw bananas'})
+  const food=results.find(x=>x[1]==='Bananas, raw')[0]
+  const entry={food,localday,meal:'Breakfast',grams:150}
+  await member('meal',entry)
+  let m=(await member('state')).meals[0]
+  assert.equal(m.kcal,134)
+  assert.equal(m.carbs,342)
+  await member('meal',{...entry,grams:-1},400)
+  await member('meal',{...entry,localday:'2024-02-30'},400)
+  await member('water',{ml:250,localday})
+  await member('meal',{meal:'Snack',name:'Test label',localday,grams:50,kcal:200,protein:12,carbs:8,fat:13})
+  assert.equal((await member('state')).meals[0].protein,60)
+  const other=await login('user1')
+  await other('removeEntry',{id:m.id},404)
+  await staff('meal',entry,403)
+  await member('removeEntry',{id:m.id})
+  assert.equal((await member('state')).meals.length,2)
+  assert.equal((await owner('state')).meals,undefined)
+})
+test('manual workout estimate uses the selected activity and weight only once',async()=>{
+  const body={title:'Strength',activity:0,minutes:30,kg:70,effort:5}
+  const out=await member('log',body)
+  assert.equal(out.kcal,110)
+  const latest=(await member('state')).logs[0]
+  assert.equal(latest.kcal,110)
+  assert(!('kg' in latest))
+  await member('log',{...body,activity:100},400)
+  await (await login('user1'))('removeLog',{id:latest.id},404)
+  await member('removeLog',{id:latest.id})
+})
+test('health sharing is opt-in, member-private, replaces a day and supports erase',async()=>{
+  const body={localday:new Date().toISOString().slice(0,10),steps:4200,active:180,source:'Apple Health'}
+  await member('healthSync',body,403)
+  body.consent=true
+  await trainer('healthSync',body,403)
+  await member('healthSync',body)
+  await member('healthSync',{...body,source:'Health Connect',steps:4600,active:null})
+  const rows=(await member('state')).health
+  assert.equal(rows.length,1)
+  assert.equal(rows[0].steps,4600)
+  assert.equal(rows[0].active,null)
+  await member('healthSync',{...body,steps:-2},400)
+  assert.equal((await owner('state')).health,undefined)
+  assert.equal((await (await login('user1'))('state')).health.length,0)
+  await member('eraseHealth',{})
+  assert.equal((await member('state')).health.length,0)
+})
