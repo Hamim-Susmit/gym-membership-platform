@@ -95,8 +95,9 @@ function wellness({one,all,run,update,check,number,field}){
       check(values.every((v,i)=>Number.isFinite(v)&&v>=0&&v<=(i?100:910)),'Enter label values per 100 grams.')
       item=[0,field(b.name),...values]
     }
-    const [kcal,protein,carbs,fat]=item.slice(2).map(v=>Math.round(v*grams/10))
-    await run('INSERT INTO diary(uid,localday,meal,name,quantity,kcal,protein,carbs,fat) VALUES(?,?,?,?,?,?,?,?,?)',uid,d,b.meal,item[1],grams,Math.round(kcal/10),protein,carbs,fat)
+    const kcal=Math.round(item[2]*grams/100)
+    const [protein,carbs,fat]=item.slice(3).map(v=>Math.round(v*grams/10))
+    await run('INSERT INTO diary(uid,localday,meal,name,quantity,kcal,protein,carbs,fat) VALUES(?,?,?,?,?,?,?,?,?)',uid,d,b.meal,item[1],grams,kcal,protein,carbs,fat)
     return {message:'Meal saved'}
   }
   return {state,log,change,actions}

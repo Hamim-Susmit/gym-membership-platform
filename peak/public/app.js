@@ -79,7 +79,7 @@ function toast(s) {
 function login() {
   version++;
   modal.close();
-  data = null;
+  data = null; journalDay='';matched=[];routine=null;
   page = 'Overview';
   app.innerHTML = '<main class="login"><div class="intro">' + brand + '<div><small>PEAK ATHLETIC CLUB</small><h1>Make every<br>rep count<span>.</span></h1></div><small>MEMBERSHIP & CLUB OPERATIONS</small></div><div class="signin"><h2>Welcome back</h2><p>Sign in to your club account.</p>' + form('login', input('Email', 'email', 'email') + input('Password', 'password', 'password'), 'Sign in →') + (demo ? '<hr><small>LOCAL DEMO · CHOOSE A ROLE</small><div class="roles">' + ['Owner', 'Staff', 'Trainer', 'Member'].map(r => btn(r, 'demo', r)).join('') + '</div><p>Sample data only. Payments are simulated.</p>' : '') + '</div></main>';
 }
@@ -91,8 +91,10 @@ async function refresh() {
   render();
 }
 function render() {
-  const pages = ['Overview','Clubs', ...(member()?['Progress']:[]), ...(desk() ? ['Members'] : []), ...(!trainer() ? ['Visits'] : []), 'Classes', ...(role() !== 'Staff' ? ['Training'] : []), ...(!trainer() ? ['Billing'] : []), ...(owner() ? ['Team'] : []), 'Inbox', 'Account'];
+  const pages = ['Overview','Clubs', ...(member()?['Nutrition','Progress','Devices']:[]), ...(desk() ? ['Members'] : []), ...(!trainer() ? ['Visits'] : []), 'Classes', ...(role() !== 'Staff' ? ['Training'] : []), ...(!trainer() ? ['Billing'] : []), ...(owner() ? ['Team'] : []), 'Inbox', 'Account'];
   icons.Clubs='M12 22S4 14 4 9a8 8 0 0 1 16 0c0 5-8 13-8 13M15 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0';
+  icons.Nutrition='M4 3v6q0 3 3 3t3-3V3M7 3v18M19 21V3q-5 1-5 11h5'
+  icons.Devices='M8 6l1-4h6l1 4M8 18l1 4h6l1-4M5 6h14v12H5zM12 9v3l2 1'
   icons.Progress='M3 20V4 M3 20H22 M6 15l5-6 4 4 6-8';
   const unread = data.notices.filter(n => !n.seen).length;
   app.innerHTML = '<aside>' + brand + '<small>ATHLETIC CLUB</small><nav>' + pages.map(k => btn(icon(k) + k + (k === 'Inbox' && unread ? '<span aria-hidden="true"> (' + unread + ')</span>' : ''), 'nav', k, k === page ? 'on' : '')).join('') + '</nav><footer><b>' + esc(data.me.name) + '</b><br>' + role() + ' ' + btn('Sign out', 'logout', '', 'link') + '</footer></aside><main><div class="location">'+btn(siteName(data.preference.club)+' ▾','nav','Clubs','link')+'<span>'+site().inside+' / '+site().capacity+' inside</span></div><header class="top"><div><small>' + esc(new Date(data.now).toLocaleDateString('en-US', {
@@ -101,10 +103,10 @@ function render() {
     day: 'numeric'
   }).toUpperCase()) + '</small><h1>' + page + '</h1></div><div class="actions">' + (desk() ? btn('Scan pass', 'scan', '', 'dark') + btn('+ Member', 'create', 'Member', 'lime') : member() ? btn('My QR pass', 'pass', '', 'lime') : btn('+ Class', 'schedule', '', 'dark')) + '</div></header><div id="content"></div><p class="fine">' + (demo ? 'Local demo · Synthetic data · ' : '') + 'Times shown in your browser timezone</p></main>';
   $('#content').innerHTML = {
-    Overview: overview,Clubs:clubs,Progress:progress,
+    Overview: overview,Clubs:clubs,Progress:progress,Nutrition:nutrition,Devices:devices,
     Members: members,
     Classes: classes,
-    Training: training,
+    Training: ()=> (member()?guides():'')+training(),
     Billing: billing,
     Visits: visits,
     Team: team,
@@ -125,10 +127,128 @@ function clubs(){
   });
   return (owner()?btn('+ Add club','club','','dark'):'')+'<div class="branches">'+list+'</div>'+(trainer()?'':panel('Guests · '+siteName(site().id),table('Guest|Host|Expires|Status|',guests),member()?btn('Invite guest','guest'):''));
 }
-function progress(){
-  const recent=data.logs.filter(l=>l.created>data.now-604800000);
-  return panel('Last seven days','<h2>'+recent.length+' / '+data.preference.goal+' sessions</h2><progress value="'+recent.length+'" max="'+data.preference.goal+'"></progress><p>'+recent.reduce((n,l)=>n+l.minutes,0)+' minutes · '+(recent.length?(recent.reduce((n,l)=>n+l.effort,0)/recent.length).toFixed(1)+'/10 average effort':'Start your training log')+'</p>',btn('Edit goal','goal'))+panel('Workout journal',table('Session|Date|Duration|Effort',data.logs.map(l=>[esc(l.title),stamp(l.created),l.minutes+' min',l.effort+'/10'])),btn('+ Log workout','log','','dark'));
+// Calendar keys are device-local. Device activity and workout estimates stay separate.
+function localKey(d=new Date()){
+  return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
 }
+let journalDay='',searchVersion=0
+const todayKey=()=>localKey(new Date(data.now))
+const amount=(list,k)=>list.reduce((s,item)=>s+(item[k]||0),0)
+const recentDays=()=>Array.from({length:7},(_,i)=>{
+  const d=new Date(data.now)
+  d.setDate(d.getDate()-6+i)
+  return localKey(d)
+})
+function nutrition(){
+  const current=journalDay||todayKey()
+  const entries=data.meals.filter(m=>m.localday===current),foods=entries.filter(m=>m.meal!=='Water')
+  const menu=btn('+ Food','food','','dark')+btn('+ Water','water')
+  const diary=entries.map(m=>'<article><div class="grow"><small>'+esc(m.meal.toUpperCase())+'</small><b>'+esc(m.name)+'</b><small>'+m.quantity+(m.meal==='Water'?' ml':' g · '+m.kcal+' kcal · '+m.protein/10+' g protein')+'</small></div>'+btn('Remove','removeEntry',m.id)+'</article>').join('')
+  const dateInput='<label>Journal date<input id="journalDay" type="date" value="'+current+'" max="'+todayKey()+'"></label>'
+  const water=amount(entries.filter(m=>m.meal==='Water'),'quantity')
+  const total=amount(foods,'kcal')
+  return '<section class="pass"><header><div><small>FOOD JOURNAL</small><h2>'+total.toLocaleString()+' kcal</h2>'+foods.length+' items · '+water+' ml water</div>'+dateInput+'</header></section>'+
+    stats([['Protein',amount(foods,'protein')/10+' g','Logged'],['Carbohydrates',amount(foods,'carbs')/10+' g','Logged'],['Fat',amount(foods,'fat')/10+' g','Logged']])+
+    panel('Meals & water',diary||empty('Start with a food or drink. You can search by ingredient or enter a label.'),menu)+
+    panel('Meal ideas',[
+      ['Oat bowl','Mix oats with yogurt and sliced banana. Add cinnamon to taste.'],
+      ['Lentil bowl','Combine cooked lentils, rice, cucumber and tomatoes. Dress with lemon and olive oil.'],
+      ['Chicken & greens','Serve cooked chicken with roasted sweet potato and sautéed greens.']
+    ].map(([name,description])=>'<article><div class="grow"><b>'+name+'</b><small>'+description+'</small></div>'+btn('Add ingredient','food')+'</article>').join(''))+
+    panel('Last seven days',table('Day|Food (kcal)|Protein (g)|Water (ml)',recentDays().reverse().map(d=>{
+      const rows=data.meals.filter(m=>m.localday===d)
+      return [d,rows.length?amount(rows,'kcal'):'—',rows.length?amount(rows,'protein')/10:'—',rows.length?amount(rows.filter(m=>m.meal==='Water'),'quantity'):'—']
+    })),btn('CSV','csv','meals'))+
+    '<p class="fine">Food nutrition data from TempoLife (tempolife.app), CC-BY-4.0. USDA subset · '+data.foodCount.toLocaleString()+' foods. Values are approximate. Check labels and allergens.</p>'
+}
+function foodDialog(){
+  show('Find a food','<label>Search '+data.foodCount.toLocaleString()+' foods<input type="search" id="foodQuery" placeholder="Try bananas, eggs or brown rice"></label><div id="matches" aria-live="polite"></div>'+btn('Use a package label','custom'))
+  $('#foodQuery').focus()
+}
+let matched=[]
+async function findFood(query){
+  const token=++searchVersion
+  const node=$('#matches')
+  node.textContent=''
+  if(query.trim().length<2)return
+  const r=await api('foods',{q:query})
+  if(token!==searchVersion||node!==$('#matches'))return
+  matched=r.results
+  node.innerHTML=matched.map(([id,name,kcal],i)=>'<article><div class="grow"><b>'+esc(name)+'</b><small>'+kcal+' kcal / 100 g</small></div>'+btn('Select','portion',i)+'</article>').join('')||empty('No matches. Try another name or use a label.')
+}
+function portion(item){
+  const labels=['Breakfast','Lunch','Dinner','Snack']
+  const fields=item?input('','food','hidden',item[0])+'<p>'+esc(item[1])+' · '+item[2]+' kcal per 100 g</p>':
+    input('Food name','name')+'<b>Label values per 100 g</b>'+['kcal','protein','carbs','fat'].map(k=>input(k+(k==='kcal'?'':' (g)'),k,'number','','min="0" step="0.1"')).join('')
+  show('Log food',form('meal',fields+select('Meal','meal',labels.map(m=>[m,m]))+input('Portion in grams','grams','number',100,'min="1" max="5000"')+'<output id="portionPreview"></output>','Add to journal'))
+  if(item)$('#portionPreview').dataset.energy=item[2]
+  previewEnergy()
+}
+function previewEnergy(){
+  const out=$('#portionPreview')
+  if(out){
+    const energy=Number(out.dataset.energy??$('[name=kcal]')?.value)
+    const grams=Number($('[name=grams]').value)
+    out.textContent=grams>0&&energy>=0?Math.round(energy*grams/100)+' kcal for this portion':''
+  }
+  const kcal=$('#caloriePreview')
+  if(kcal){
+    const kg=Number($('[name=weight]').value)*($('[name=unit]').value==='lb'?0.45359237:1)
+    const met=data.activities[Number($('[name=activity]').value)][1]
+    const mins=Number($('[name=minutes]').value)
+    kcal.textContent=kg>=20&&kg<=500&&mins>0?'Estimated gross energy · '+Math.round(met*3.5*kg*mins/200)+' kcal':'Leave weight empty to skip the estimate.'
+  }
+}
+document.addEventListener('input',e=>{
+  if(e.target.id==='foodQuery')findFood(e.target.value).catch(fail)
+  if(modal.open)previewEnergy()
+})
+document.addEventListener('change',e=>{
+  if(e.target.id==='journalDay'&&e.target.validity.valid&&e.target.value){
+    journalDay=e.target.value;render()
+  }
+})
+function logDialog(name='',minutes=20){
+  show('Log a workout',form('log',input('Session name','title','text',name)+
+    select('Activity for calorie estimate','activity',data.activities.map(([title],i)=>[i,title]))+
+    input('Minutes','minutes','number',minutes,'min="1" max="600"')+
+    input('Perceived effort · 1–10','effort','number',5,'min="1" max="10"')+
+    '<div class="pair"><label>Weight · optional<input name="weight" type="number" step="0.1" min="1"></label>'+select('Unit','unit',[['kg','kg'],['lb','lb']])+'</div><output id="caloriePreview"></output><small>Adult MET estimate including resting energy. Weight is used for this calculation only. Never add this estimate to your watch’s active calories.</small>','Save workout'))
+  previewEnergy()
+}
+function guides(){
+  const routines=data.routines.map(([name,indices],i)=>'<article><div class="grow"><b>'+esc(name)+'</b><small>'+indices.map(n=>esc(data.exercises[n][0])).join(' · ')+'</small></div>'+btn('Start','begin',i,'dark')+'</article>').join('')
+  const library=data.exercises.map(([title,area,gear,reps,...steps],i)=>'<details><summary>'+esc(title)+'<small>'+esc(area)+' · '+esc(gear)+' · '+esc(reps)+'</small></summary><ol>'+steps.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ol>'+btn('Practice','practice',i)+'</details>').join('')
+  return panel('Guided routines',routines,btn('+ Log workout','log'))+panel('Exercise library','<p>Warm up at an easy pace. Use a comfortable range, take breaks as needed and stop if you feel pain or dizziness.</p>'+library)
+}
+let routine
+function begin(name,sequence){
+  routine={name,sequence,index:0,elapsed:0,since:Date.now(),paused:false}
+  drawMove()
+}
+function durationMs(){return routine.elapsed+(routine.paused?0:Date.now()-routine.since)}
+function drawMove(){
+  const r=routine
+  const [title,area,gear,reps,...steps]=data.exercises[r.sequence[r.index]]
+  show(esc(r.name),'<div class="move"><small>MOVE '+(r.index+1)+' OF '+r.sequence.length+' · '+esc(area)+'</small><h2>'+esc(title)+'</h2>'+esc(reps)+' · '+esc(gear)+'</div><ol>'+steps.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ol><small>Use a comfortable range. Stop if you feel pain or dizziness.</small><article><b id="elapsed"></b>'+btn(r.paused?'Resume':'Pause','pauseMove')+(r.index?btn('Back','prevMove'):'')+btn(r.index+1===r.sequence.length?'Finish':'Next move','nextMove','','dark')+'</article>')
+  const tick=()=>{const s=Math.floor(durationMs()/1000);$('#elapsed').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
+  tick();timer=setInterval(tick,500)
+}
+function devices(){
+  const h=data.health.find(x=>x.localday===todayKey())
+  return '<section class="pass"><small>DAILY ACTIVITY · TODAY</small><h2>'+(h?.steps==null?'—':h.steps.toLocaleString())+' steps</h2>'+(h?.active??'—')+' active kcal · '+(h?esc(h.source):'No import yet')+'</section>'+
+    panel('Connect a watch','<ol><li>Sync your watch with its companion app on your phone.</li><li>Allow that app to share steps and active energy with Apple Health or Android Health Connect.</li><li>In the Peak native app open Devices. Preview today or yesterday, then confirm the totals you want to save.</li></ol><p>The browser cannot read your phone’s health data. For other devices, copy the totals manually. Saving replaces the selected day. Only your member account can read this journal through Peak.</p>',btn('Enter totals','manualHealth','','dark'))+
+    panel('Activity history',table('Day|Source|Steps|Active kcal|Saved',data.health.map(h=>[h.localday,esc(h.source),h.steps??'—',h.active??'—',stamp(h.updated)])),data.health.length?btn('Export CSV','csv','health')+btn('Erase imports','eraseHealth'):'')
+}
+function progress(){
+  const recent=data.logs.filter(l=>l.created>data.now-604800000)
+  const estimated=recent.filter(l=>l.kcal!==null)
+  const observed=data.health.filter(h=>recentDays().includes(h.localday)&&h.active!==null)
+  return stats([['Workouts',recent.length,'Rolling seven days'],['Minutes',amount(recent,'minutes'),'Logged duration'],['Estimated kcal',estimated.length?amount(estimated,'kcal'):'—',estimated.length+' workouts · gross'],['Active kcal',observed.length?amount(observed,'active'):'—',observed.length+' days · device or manual']])+
+    panel('Weekly target','<progress value="'+recent.length+'" max="'+data.preference.goal+'"></progress><p>'+recent.length+' of '+data.preference.goal+' sessions · Active calories and gross workout estimates overlap and are never added.</p>',btn('Edit goal','goal'))+
+    panel('Workout journal',table('Session|Date|Minutes|Effort|Gross kcal|',data.logs.map(l=>[esc(l.title),stamp(l.created),l.minutes,l.effort+'/10',l.kcal??'—',btn('Remove','removeLog',l.id)])),btn('CSV','csv','logs')+btn('+ Log workout','log','','dark'))
+}
+
 function overview() {
   const m = data.me,
     upcoming = data.classes.filter(c => !c.cancelled && c.start > data.now);
@@ -245,6 +365,14 @@ document.addEventListener('submit', e => {
   const f = e.target,
     b = Object.fromEntries(new FormData(f));
   for (const k of ['goal','effort','id','club','uid', 'trainer', 'minutes', 'capacity', 'days', 'cid']) if (k in b) b[k] = Number(b[k]);
+  const action=f.dataset.action
+  if(action==='meal'||action==='water')b.localday=journalDay||todayKey()
+  for(const key of ['activity','grams','food','kcal','protein','carbs','fat','ml','steps','active'])if(key in b)b[key]=b[key]===''?null:Number(b[key])
+  if(action==='healthSync'){b.source='Manual';b.consent=true}
+  if(action==='log'){
+    b.kg=b.weight?Number(b.weight)*(b.unit==='lb'?0.45359237:1):null
+    delete b.weight;delete b.unit
+  }
   if (b.start) b.start = new Date(b.start).getTime();
   if (b.price) b.cents = Math.round(Number(b.price) * 100);
   change(f.dataset.action, b).catch(fail);
@@ -316,7 +444,7 @@ async function pass() {
   }, 1000);
 }
 function csv(k) {
-  const rows = data[k];
+  const rows = k==='meals'?data.meals.map(({protein,carbs,fat,...rest})=>({...rest,protein_g:protein/10,carbs_g:carbs/10,fat_g:fat/10,unit:rest.meal==='Water'?'ml':'g'})):data[k];
   if (!rows.length) return toast('Nothing to export.');
   const keys = Object.keys(rows[0]);
   const quote = x => '"' + String(x ?? '').replace(/^[\s]*[=+@-]/, s => "'" + s).replaceAll('"', '""') + '"';
@@ -338,7 +466,26 @@ async function click(a, key) {
       return show('Club details',form('club',(id?input('','id','hidden',id):'')+input('Name','name','text',c.name)+input('Address','address','text',c.address)+input('Hours','hours','text',c.hours)+input('Amenities','amenities','text',c.amenities)+input('Occupancy limit','capacity','number',c.capacity||80)));
     }
     case 'goal':return show('Weekly target',form('goal',input('Sessions in seven days','goal','number',data.preference.goal,'min="1" max="14"')));
-    case 'log':return show('Log training',form('log',input('Workout','title')+input('Minutes','minutes','number',30)+input('Perceived effort (1–10)','effort','number',5,'min="1" max="10"')));
+    case 'log':return logDialog()
+    case 'food':return foodDialog()
+    case 'custom':return portion()
+    case 'portion':return portion(matched[id])
+    case 'water':return show('Log water',form('water',input('Milliliters','ml','number',250,'min="1" max="5000"')))
+    case 'begin':return begin(...data.routines[id])
+    case 'practice':return begin(data.exercises[id][0],[id])
+    case 'pauseMove':
+      routine.elapsed=durationMs();routine.since=Date.now();routine.paused=!routine.paused;return drawMove()
+    case 'prevMove':routine.index--;return drawMove()
+    case 'nextMove':
+      if(++routine.index===routine.sequence.length)return logDialog(routine.name,Math.max(1,Math.round(durationMs()/60000)))
+      return drawMove()
+    case 'removeLog':case 'removeEntry':
+      if(confirm('Remove this entry from your journal?'))return change(a,{id})
+      return
+    case 'manualHealth':return show('Record daily totals',form('healthSync',input('Date','localday','date',todayKey(),'max="'+todayKey()+'"')+input('Steps · optional','steps','number','','optional')+input('Active kcal · optional','active','number','','optional')+'<p>This replaces the whole day, including fields left blank.</p>','Save totals'))
+    case 'eraseHealth':
+      if(confirm('Remove all manual and imported daily totals from Peak? Watch and phone data will stay intact.'))return change(a)
+      return
     case 'guest':return show('Bring a guest',form('guest',input('Guest name','name')+'<p>Valid at '+siteName(site().id)+' for up to 24 hours. Check in before your guest. Two passes per rolling 30 days.</p>','Issue pass'));
     case 'checkout':case 'portal':{
       const result=await api(a,{plan:data.plans[id]?.name});

@@ -82,3 +82,16 @@ section{padding:16px;margin-bottom:12px}.stats{gap:10px}.stats small{font-size:1
 progress{accent-color:#6da934;width:100%;height:15px}.branch progress{accent-color:var(--green)}
 nav{margin:20px 0;gap:2px}nav button{padding-block:11px}
 @media(max-width:800px){nav{margin:8px 0 0}}
+.pair{display:grid;grid-template-columns:2fr 1fr;gap:14px}
+.move{padding:20px;border-radius:14px;background:#16322a;color:white}
+.move small{color:var(--green)}.move h2{margin-top:9px}
+.pass input{color:var(--ink);width:100%;margin-top:5px}
+#matches{max-height:42vh;overflow:auto;margin:14px 0}
+#matches article{padding-right:5px}
+#elapsed{font-size:23px;font-variant-numeric:tabular-nums}
+li{margin-bottom:10px}ol{padding-left:23px}
+details{border-top:1px solid var(--line);padding:14px 0}
+summary{font-weight:650;cursor:pointer}summary small{padding-left:18px}
+output:not(:empty){background:#e5f7db;color:#224e33;font-weight:600;padding:12px;border-radius:10px}
+#caloriePreview{font-size:14px}
+@media(max-width:550px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}header h3{max-width:100%}.pass{padding:20px}.top h1{font-size:29px}}
