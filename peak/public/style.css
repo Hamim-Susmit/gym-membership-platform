@@ -95,3 +95,7 @@ summary{font-weight:650;cursor:pointer}summary small{padding-left:18px}
 output:not(:empty){background:#e5f7db;color:#224e33;font-weight:600;padding:12px;border-radius:10px}
 #caloriePreview{font-size:14px}
 @media(max-width:550px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}header h3{max-width:100%}.pass{padding:20px}.top h1{font-size:29px}}
+.floor{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));gap:12px}
+.machine{padding:18px;background:#f3f6f3;border-radius:14px;display:grid;gap:14px;justify-items:start;overflow-wrap:anywhere}
+.machine div{display:flex;flex-wrap:wrap;gap:5px}
+@media print{aside,.top button,.location,button,.fine{display:none}main{margin:0;padding:0}section{break-inside:avoid}.scroll{overflow:visible}th,td{white-space:normal;font-size:11px}}

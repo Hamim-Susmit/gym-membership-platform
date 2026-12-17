@@ -107,3 +107,9 @@ An unpaid or expired member can select a plan in Billing. For Stripe, 30-day and
 ## Operational limits
 
 Use one server instance for local SQLite. Role-scoped state responses load full histories and synchronous password hashing is intended for modest traffic. Review access controls, retention, backup recovery, front-proxy limits, HTTPS, password recovery and monitoring before onboarding real users. Email delivery, wearables and cross-franchise data isolation are outside this version. The private browser sandbox stores fictional data in memory and resets on reload. It is independent of the persistent server.
+
+## Member wellness and club operations
+
+[Training, food data, calculations and watch setup](WELLNESS.md) explains the health permissions and limits. Open Training for the guided routines, Nutrition for portion-based logging, Progress for workout estimates and Devices for activity totals. Individual food, activity and self-logged workout details stay out of the team dashboard.
+
+Under Equipment, a checked-in member can claim one machine. Checkout releases it. A report puts the machine out of service until staff resolve the ticket. This is member-reported availability. The Owner can add equipment, log expenses and print network Insights. Peak hour uses the viewer’s timezone. No-show rate uses marked attendance only. Balance subtracts logged expenses from receipts in the selected window, without asserting accounting profit. Follow-up rules are deterministic, not a trained churn model. Staff can start one seven-day trial for a new member through Manage. Trials do not create charges. Members can prioritize favorite instructors in Classes.

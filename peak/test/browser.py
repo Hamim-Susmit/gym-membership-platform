@@ -83,11 +83,11 @@ with sync_playwright() as p:
     click(admin,"Create account")
     click(admin,"Record payment & activate")
     admin.get_by_text('Saved',exact=True).wait_for()
-    for tab in ['Members','Billing','Team','Inbox','Account']:
+    for tab in ['Members','Equipment','Insights','Billing','Team','Inbox','Account']:
         click(admin,tab)
         admin.wait_for_timeout(150)
         assert admin.locator('section').count()
-    for tab in ['Overview','Clubs','Progress','Nutrition','Devices','Visits','Classes','Training','Billing','Inbox','Account']:
+    for tab in ['Overview','Clubs','Equipment','Progress','Nutrition','Devices','Visits','Classes','Training','Billing','Inbox','Account']:
         click(member,tab)
         member.wait_for_timeout(150)
         assert member.evaluate('document.documentElement.scrollWidth<=innerWidth'),tab

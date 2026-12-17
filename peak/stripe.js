@@ -54,7 +54,7 @@ function billing({
     check(!account?.subscription, 'Use the billing portal for existing subscriptions.', 409);
     check(!u.expires || u.expires <= Date.now() || u.state === 'Cancelled', 'Wait for your offline term to end.', 409);
     const p = await one('SELECT * FROM plans WHERE name=?', String(body.plan));
-    check(p && [30, 365].includes(p.days), 'Select a monthly or annual plan.');
+    check(p && p.cents>0 && [30, 365].includes(p.days), 'Select a monthly or annual plan.');
     if (!account) {
       const customer = await request('customers', {
         email: u.email,

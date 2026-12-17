@@ -79,6 +79,11 @@ async function open(file, demo = false) {
     await add('Alex Chen', 'owner@peak.test', password, 'Owner');
     await add('Nora Lee', 'staff@peak.test', password, 'Staff');
     await add('Kai Ellis', 'trainer@peak.test', password, 'Trainer');
+    for (const club of [1,2]){
+      for(const [machine,zone] of [['Treadmill 01','Cardio'],['Treadmill 02','Cardio'],['Cycle 01','Cardio'],['Cable tower','Strength'],['Squat rack','Strength'],['Rowing machine','Cardio']]){
+        await run('INSERT INTO equipment(club,label,zone) VALUES(?,?,?)',club,machine,zone)
+      }
+    }
     const names = ['Maya Brooks', 'Lucas Park', 'Avery Moore', 'Isabel Diaz', 'Leo Reed', 'Zara Khan', 'Eli Hill', 'Ali Shah', 'Nina Liu', 'James Singh', 'Emma West', 'Tia Moss', 'Amir Patel', 'Ian Davis', 'Eva King', 'Sam Lane'];
     for (const [i, name] of names.entries()) {
       const plan = i % 3 ? 'Essential' : 'Plus',
@@ -125,6 +130,15 @@ async function open(file, demo = false) {
     const uid = member ? u.id : null;
     return {
       me: u,
+      equipment:(await all('SELECT * FROM equipment ORDER BY zone,label')).map(e=>({
+        id:e.id,club:e.club,label:e.label,zone:e.zone,
+        state:e.issue?'Maintenance':e.occupant===u.id?'Yours':e.occupant?'In use':'Available',
+        issue:desk?e.issue:null
+      })),
+      repairs:desk?await all('SELECT r.*,e.label,e.club FROM repairs r JOIN equipment e ON e.id=r.equipment ORDER BY r.id DESC'):[],
+      expenses:u.role==='Owner'?await all('SELECT * FROM expenses ORDER BY id DESC'):[],
+      favorites:member?(await all('SELECT trainer FROM favorites WHERE uid=?',u.id)).map(x=>x.trainer):[],
+      trials:desk?await all('SELECT * FROM trials'):[],
       preference: await preference(u.id),
       clubs: await Promise.all((await all('SELECT * FROM clubs ORDER BY id')).map(async c => ({
         ...c,
@@ -197,6 +211,66 @@ async function open(file, demo = false) {
       return action==='log'?wellness.log(u.id,b):wellness.change(u.id,action,b);
     }
     switch (action) {
+      case 'favorite': {
+        allow(member);
+        const id=number(b.id);
+        check((await user(id))?.role==='Trainer','Unknown instructor.');
+        if(!await update('DELETE FROM favorites WHERE uid=? AND trainer=?',u.id,id))
+          await run('INSERT INTO favorites VALUES(?,?)',u.id,id);
+        return {};
+      }
+      case 'expense':
+        allow(owner);
+        await run('INSERT INTO expenses(club,description,cents,created) VALUES(?,?,?,?)',site,field(b.description),number(b.cents,1,100000000),now);
+        ref=site;
+        break;
+      case 'trial': {
+        allow(desk);
+        const m=await target();
+        check(!m.plan&&!m.expires&&!await one('SELECT uid FROM trials WHERE uid=?',m.id)&&!await one('SELECT id FROM ledger WHERE uid=?',m.id),'Only new members can start a trial.',409);
+        await run("INSERT INTO plans VALUES('Peak 7-day access',0,7) ON CONFLICT(name) DO NOTHING");
+        await run('INSERT INTO trials VALUES(?,?)',m.id,now);
+        await run("UPDATE users SET plan='Peak 7-day access',state='Active',expires=? WHERE id=?",now+7*day,m.id);
+        await notify(m.id,'Your seven-day trial is active. It will expire without any charge.');
+        ref=m.id;
+        break;
+      }
+      case 'machine':
+        allow(owner);
+        check(!await one('SELECT id FROM equipment WHERE club=? AND label=?',site,field(b.label)),'Choose a unique equipment name.',409);
+        await run('INSERT INTO equipment(club,label,zone) VALUES(?,?,?)',site,field(b.label),field(b.zone));
+        ref=site;
+        break;
+      case 'use':
+      case 'returnMachine':
+      case 'report':
+      case 'repair': {
+        const e=await one('SELECT * FROM equipment WHERE id=? AND club=?',number(b.id),site);
+        check(e,'Select the correct club.',404);
+        ref=e.id;
+        if(action==='use'){
+          allow(member);
+          check(active(u,now)&&await one('SELECT id FROM visits WHERE uid=? AND club=? AND departure IS NULL',u.id,site),'Check in at this club first.',409);
+          check(!e.issue&&!e.occupant&&!await one('SELECT id FROM equipment WHERE occupant=?',u.id),'Machine unavailable or already using another machine.',409);
+          await run('UPDATE equipment SET occupant=? WHERE id=?',u.id,e.id);
+        }else if(action==='returnMachine'){
+          allow(desk||e.occupant===u.id);
+          await run('UPDATE equipment SET occupant=NULL WHERE id=?',e.id);
+        }else if(action==='report'){
+          allow(desk||u.role==='Trainer'||!!await one('SELECT id FROM visits WHERE uid=? AND club=? AND departure IS NULL',u.id,site));
+          check(!e.issue,'Already reported.',409);
+          const issue=field(b.issue,200);
+          await run('UPDATE equipment SET issue=?,occupant=NULL WHERE id=?',issue,e.id);
+          await run('INSERT INTO repairs(equipment,opened,issue) VALUES(?,?,?)',e.id,now,issue);
+          if(e.occupant)await notify(e.occupant,e.label+' is out of service. Please contact the desk.');
+        }else{
+          allow(desk);
+          check(e.issue,'No open ticket.',409);
+          await run('UPDATE repairs SET closed=? WHERE equipment=? AND closed IS NULL',now,e.id);
+          await run('UPDATE equipment SET issue=NULL WHERE id=?',e.id);
+        }
+        break;
+      }
       case 'club':
         {
           allow(owner);
@@ -274,6 +348,7 @@ async function open(file, demo = false) {
         }
       case 'plan':
         allow(owner);
+        check(field(b.name).toLowerCase()!=='peak 7-day access','Reserved plan name.');
         await run('INSERT INTO plans VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET cents=excluded.cents,days=excluded.days', field(b.name, 30), number(b.cents, 1, 10000000), number(b.days, 1, 730));
         ref = b.name;
         break;
@@ -282,7 +357,7 @@ async function open(file, demo = false) {
           allow(desk);
           const m = await target(),
             p = await one('SELECT * FROM plans WHERE name=?', field(b.plan));
-          check(p, 'Plan not found.');
+          check(p&&p.cents>0, 'Choose a paid plan.');
           check(!(await one('SELECT uid FROM customers WHERE uid=? AND subscription IS NOT NULL', m.id)), 'Manage online billing in Stripe.', 409);
           check(m.state !== 'Paused', 'Resume before renewal.');
           ref = await run('INSERT INTO ledger(club,uid,plan,cents,paid,prior,oldplan,oldstate) VALUES(?,?,?,?,?,?,?,?)', site, m.id, p.name, p.cents, now, m.expires, m.plan, m.state);
@@ -352,6 +427,7 @@ async function open(file, demo = false) {
         allow(desk);
         ref = number(b.uid);
         check(await update('UPDATE visits SET departure=? WHERE uid=? AND departure IS NULL AND club=?', now, ref, site), 'No open visit.', 409);
+        await run('UPDATE equipment SET occupant=NULL WHERE occupant=?',ref);
         await run('UPDATE guests SET departed=? WHERE uid=? AND club=? AND redeemed IS NOT NULL AND departed IS NULL', now, ref, site);
         break;
       case 'schedule':

@@ -1,6 +1,6 @@
 # Peak Athletic Club
 
-A multi-location gym membership platform with four roles, QR entry, capacity management, class waitlists, coaching and billing. Run the club locally with Node.js 24. No database service or external account is needed for the demo.
+A multi-location gym membership platform with four roles, QR entry, equipment management, coaching, nutrition, wearable activity imports and billing. Run the club locally with Node.js 24. No database service or external account is needed for the demo.
 
 ```sh
 cd peak
@@ -16,7 +16,7 @@ Open http://127.0.0.1:3000 and choose a demo role. For two concurrent roles use 
 | Trainer | Schedule a class, take attendance and assign a workout |
 | Member | Join a waitlist, track a goal and generate a one-time digital pass |
 
-[Walkthrough and deployment](peak/README.md) · [HTTP contract](peak/API.md) · [CI runs](https://github.com/Hamim-Susmit/gym-membership-platform/actions/workflows/check.yml)
+[Walkthrough and deployment](peak/README.md) · [Health and nutrition](peak/WELLNESS.md) · [HTTP contract](peak/API.md) · [CI runs](https://github.com/Hamim-Susmit/gym-membership-platform/actions/workflows/check.yml)
 
 ## Repository guide
 

@@ -91,7 +91,9 @@ async function refresh() {
   render();
 }
 function render() {
-  const pages = ['Overview','Clubs', ...(member()?['Nutrition','Progress','Devices']:[]), ...(desk() ? ['Members'] : []), ...(!trainer() ? ['Visits'] : []), 'Classes', ...(role() !== 'Staff' ? ['Training'] : []), ...(!trainer() ? ['Billing'] : []), ...(owner() ? ['Team'] : []), 'Inbox', 'Account'];
+  const pages = ['Overview','Clubs','Equipment',...(owner()?['Insights']:[]), ...(member()?['Nutrition','Progress','Devices']:[]), ...(desk() ? ['Members'] : []), ...(!trainer() ? ['Visits'] : []), 'Classes', ...(role() !== 'Staff' ? ['Training'] : []), ...(!trainer() ? ['Billing'] : []), ...(owner() ? ['Team'] : []), 'Inbox', 'Account'];
+  icons.Equipment='M3 3h7v9H3zM14 3h7v5h-7zM3 16h7v5H3zM14 12h7v9h-7z'
+  icons.Insights='M4 20V9h3v11zM11 20V4h3v16zM18 20v-7h3v7z'
   icons.Clubs='M12 22S4 14 4 9a8 8 0 0 1 16 0c0 5-8 13-8 13M15 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0';
   icons.Nutrition='M4 3v6q0 3 3 3t3-3V3M7 3v18M19 21V3q-5 1-5 11h5'
   icons.Devices='M8 6l1-4h6l1 4M8 18l1 4h6l1-4M5 6h14v12H5zM12 9v3l2 1'
@@ -103,7 +105,7 @@ function render() {
     day: 'numeric'
   }).toUpperCase()) + '</small><h1>' + page + '</h1></div><div class="actions">' + (desk() ? btn('Scan pass', 'scan', '', 'dark') + btn('+ Member', 'create', 'Member', 'lime') : member() ? btn('My QR pass', 'pass', '', 'lime') : btn('+ Class', 'schedule', '', 'dark')) + '</div></header><div id="content"></div><p class="fine">' + (demo ? 'Local demo · Synthetic data · ' : '') + 'Times shown in your browser timezone</p></main>';
   $('#content').innerHTML = {
-    Overview: overview,Clubs:clubs,Progress:progress,Nutrition:nutrition,Devices:devices,
+    Overview: overview,Clubs:clubs,Equipment:facility,Insights:insights,Progress:progress,Nutrition:nutrition,Devices:devices,
     Members: members,
     Classes: classes,
     Training: ()=> (member()?guides():'')+training(),
@@ -216,6 +218,70 @@ function logDialog(name='',minutes=20){
     '<div class="pair"><label>Weight · optional<input name="weight" type="number" step="0.1" min="1"></label>'+select('Unit','unit',[['kg','kg'],['lb','lb']])+'</div><output id="caloriePreview"></output><small>Adult MET estimate including resting energy. Weight is used for this calculation only. Never add this estimate to your watch’s active calories.</small>','Save workout'))
   previewEnergy()
 }
+function facility(){
+  const list=data.equipment.filter(e=>e.club===site().id)
+  const zones=[...new Set(list.map(e=>e.zone))]
+  const cards=zones.map(zone=>panel(esc(zone),'<div class="floor">'+list.filter(e=>e.zone===zone).map(e=>{
+    const fault=e.state==='Maintenance'
+    const use=e.state==='Available'&&member()?btn('Start using','use',e.id):e.state==='Yours'||desk()&&e.state==='In use'?btn('Release','returnMachine',e.id):''
+    const fix=fault?(desk()?btn('Resolve ticket','repair',e.id):''):btn('Report issue','report',e.id,'link')
+    return '<div class="machine"><b>'+esc(e.label)+'</b>'+badge(e.state)+(e.issue?'<p>'+esc(e.issue)+'</p>':'')+'<div>'+use+fix+'</div></div>'
+  }).join('')+'</div>')).join('')
+  const fixes=data.repairs.filter(r=>r.club===site().id)
+  return '<section class="pass"><header><h3>'+siteName(site().id)+'</h3>'+(owner()?btn('+ Equipment','machine','','lime'):'')+'</header><h2>'+list.filter(e=>e.state==='Available').length+' / '+list.length+' available</h2>Check in before using equipment. Members report use. Returning a machine or checking out frees it.</section>'+
+    (cards||panel('Equipment',empty('No machines have been added for this location.')))+
+    (desk()?panel('Maintenance history',table('Machine|Issue|Opened|Closed',fixes.map(r=>[esc(r.label),esc(r.issue),stamp(r.opened),r.closed?stamp(r.closed):badge('Open')]))):'')
+}
+let period=30
+function insights(){
+  const cutoff=data.now-period*86400000
+  const sales=data.payments.filter(p=>p.paid>=cutoff&&!p.refunded)
+  const expenses=data.expenses.filter(e=>e.created>=cutoff)
+  const visits=data.visits.filter(v=>v.arrival>=cutoff)
+  const completed=visits.filter(v=>v.departure)
+  const gross=amount(sales,'cents'),spent=amount(expenses,'cents')
+  const byClub=data.clubs.map(c=>{
+    const local=list=>list.filter(x=>x.club===c.id)
+    const v=local(visits),paid=amount(local(sales),'cents'),cost=amount(local(expenses),'cents')
+    const hours=Array(24).fill(0)
+    v.forEach(x=>hours[new Date(x.arrival).getHours()]++)
+    const peak=hours.indexOf(Math.max(...hours))
+    return [esc(c.name),v.length,v.length?String(peak).padStart(2,'0')+':00':'—',money(paid),money(cost),money(paid-cost)]
+  })
+  const signups=data.trials.filter(t=>t.started>=cutoff)
+  const converted=signups.filter(t=>data.payments.some(p=>p.uid===t.uid&&!p.refunded&&p.paid>=t.started))
+  const roster=data.members.filter(m=>status(m)==='Active').map(m=>{
+    const last=data.visits.find(v=>v.uid===m.id)
+    const days=last?Math.floor((data.now-last.arrival)/86400000):null
+    const left=Math.ceil((m.expires-data.now)/86400000)
+    return {m,days,left}
+  }).filter(r=>r.days===null||r.days>=14||r.left<=7).sort((a,b)=>a.left-b.left)
+  const classes=data.classes.filter(c=>!c.cancelled&&c.start>=cutoff&&c.start<=data.now)
+  const trainers=data.team.filter(t=>t.role==='Trainer').map(t=>{
+    const cs=classes.filter(c=>c.trainer===t.id)
+    const bookings=data.bookings.filter(b=>cs.some(c=>c.id===b.cid))
+    const n=bookings.filter(b=>b.status==='Attended').length,miss=bookings.filter(b=>b.status==='Missed').length
+    return [who(t.id),cs.length,n,miss,n+miss?Math.round(miss/(n+miss)*100)+'%':'—']
+  })
+  return '<div class="filters">'+[7,30,90].map(n=>btn(n+' days','range',n,n===period?'dark':'')).join('')+btn('Print report','print')+'</div>'+
+    stats([['Net receipts',money(gross),'Excludes reversed sales'],['Logged expenses',money(spent),'All clubs'],['Balance',money(gross-spent),'Receipts less logged costs'],['Visitors',new Set(visits.map(v=>v.uid)).size,'Unique members'],['Mean visit',completed.length?Math.round(completed.reduce((s,v)=>s+v.departure-v.arrival,0)/60000/completed.length)+' min':'—',completed.length+' completed visits'],['Trial conversion',signups.length?Math.round(100*converted.length/signups.length)+'%':'—',converted.length+' of '+signups.length+' new trials']])+
+    panel('Location performance',table('Club|Visits|Peak hour|Payments|Costs|Balance',byClub),btn('Add expense','expense'))+
+    panel('Attendance',table('Trainer|Classes|Attended|Missed|No-show rate',trainers))+
+    panel('Follow up today','<p>Active members with no recorded visits, 14 days away or a renewal within seven days. This list uses attendance and membership dates only.</p>'+table('Name|Last visit|Days left|',roster.map(({m,days,left})=>[who(m.id),days===null?'No visit':days+' days ago',left,btn('Review','manage',m.id)])))+
+    panel('Expenses',table('Date|Location|Item|Amount',expenses.map(e=>[date(e.created),siteName(e.club),esc(e.description),money(e.cents)])),btn('All expenses CSV','csv','expenses'))
+}
+function favoriteClasses(){
+  return panel('Favorite instructors',data.team.filter(t=>t.role==='Trainer').map(t=>'<article><b>'+who(t.id)+'</b>'+btn(data.favorites.includes(t.id)?'★ Saved':'☆ Save','favorite',t.id)+'</article>').join('')||empty('No trainers yet.'))
+}
+function achievements(){
+  const days=new Set(data.logs.map(x=>localKey(new Date(x.created))))
+  const d=new Date(data.now)
+  if(!days.has(localKey(d)))d.setDate(d.getDate()-1)
+  let streak=0
+  while(days.has(localKey(d))){streak++;d.setDate(d.getDate()-1)}
+  return panel('Milestones','<div class="filters">'+badge(streak+' day streak')+badge(data.logs.length?'First session ✓':'Log your first workout')+badge(days.size>=5?'Five training days ✓':days.size+' / 5 training days')+'</div>')
+}
+
 function guides(){
   const routines=data.routines.map(([name,indices],i)=>'<article><div class="grow"><b>'+esc(name)+'</b><small>'+indices.map(n=>esc(data.exercises[n][0])).join(' · ')+'</small></div>'+btn('Start','begin',i,'dark')+'</article>').join('')
   const library=data.exercises.map(([title,area,gear,reps,...steps],i)=>'<details><summary>'+esc(title)+'<small>'+esc(area)+' · '+esc(gear)+' · '+esc(reps)+'</small></summary><ol>'+steps.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ol>'+btn('Practice','practice',i)+'</details>').join('')
@@ -245,7 +311,7 @@ function progress(){
   const estimated=recent.filter(l=>l.kcal!==null)
   const observed=data.health.filter(h=>recentDays().includes(h.localday)&&h.active!==null)
   return stats([['Workouts',recent.length,'Rolling seven days'],['Minutes',amount(recent,'minutes'),'Logged duration'],['Estimated kcal',estimated.length?amount(estimated,'kcal'):'—',estimated.length+' workouts · gross'],['Active kcal',observed.length?amount(observed,'active'):'—',observed.length+' days · device or manual']])+
-    panel('Weekly target','<progress value="'+recent.length+'" max="'+data.preference.goal+'"></progress><p>'+recent.length+' of '+data.preference.goal+' sessions · Active calories and gross workout estimates overlap and are never added.</p>',btn('Edit goal','goal'))+
+    achievements()+panel('Weekly target','<progress value="'+recent.length+'" max="'+data.preference.goal+'"></progress><p>'+recent.length+' of '+data.preference.goal+' sessions · Active calories and gross workout estimates overlap and are never added.</p>',btn('Edit goal','goal'))+
     panel('Workout journal',table('Session|Date|Minutes|Effort|Gross kcal|',data.logs.map(l=>[esc(l.title),stamp(l.created),l.minutes,l.effort+'/10',l.kcal??'—',btn('Remove','removeLog',l.id)])),btn('CSV','csv','logs')+btn('+ Log workout','log','','dark'))
 }
 
@@ -298,7 +364,9 @@ function classList(cs, compact = false) {
 }
 function classes() {
   const future = c => c.start > data.now && !c.cancelled;
-  return panel('Upcoming · '+siteName(site().id), classList(data.classes.filter(c=>future(c)&&c.club===site().id)), member() ? '' : btn('+ Schedule', 'schedule')) + panel('Past & cancelled', classList(data.classes.filter(c => !future(c)&&c.club===site().id).reverse()));
+  const upcoming=data.classes.filter(c=>future(c)&&c.club===site().id)
+  if(member())upcoming.sort((a,b)=>Number(data.favorites.includes(b.trainer))-Number(data.favorites.includes(a.trainer)))
+  return (member()?favoriteClasses():'')+panel('Upcoming · '+siteName(site().id), classList(upcoming), member() ? '' : btn('+ Schedule', 'schedule')) + panel('Past & cancelled', classList(data.classes.filter(c => !future(c)&&c.club===site().id).reverse()));
 }
 function training() {
   return panel('Workout plans', data.workouts.map(w => '<article><div class="grow"><b>' + esc(w.title) + '</b><small>' + who(w.trainer) + ' → ' + who(w.uid) + ' · ' + date(w.created) + '</small><p>' + esc(w.instructions) + '</p></div>' + (w.done ? badge('Done') + ' ' + date(w.done) : member() ? btn('Complete', 'complete', w.id) : badge('Assigned')) + '</article>').join('') || empty('No assignments.'), trainer() ? btn('+ Assign', 'workout') : '');
@@ -380,7 +448,7 @@ document.addEventListener('submit', e => {
 function manage(id) {
   const m = data.members.find(x => x.id === id),
     s = status(m);
-  show(who(id), '<p>' + esc(m.email) + ' · ' + esc(m.phone) + '</p>' + badge(s) + ' ' + esc(m.plan) + ' · ' + date(m.expires) + '<p>Visits: ' + data.visits.filter(v => v.uid === id).length + '</p>' + (['Paused', 'Active'].includes(s) ? btn(s === 'Paused' ? 'Resume' : 'Pause', s === 'Paused' ? 'Active' : 'Paused', id) + btn('Cancel membership', 'Cancelled', id) : '') + (s !== 'Paused' ? form('sell', input('', 'uid', 'hidden', id) + select('Record an offline payment', 'plan', data.plans.map(p => [p.name, p.name + ' · ' + money(p.cents) + ' / ' + p.days + ' days'])) + '<p>No card will be charged. Renewals extend active terms. A new plan name takes effect immediately.</p>', 'Record payment & activate') : '<p>Resume to renew. Pausing does not extend expiry.</p>'));
+  show(who(id), (s==='Unpaid'&&!data.trials.some(t=>t.uid===id)?btn('Start free trial','trial',id):'')+'<p>' + esc(m.email) + ' · ' + esc(m.phone) + '</p>' + badge(s) + ' ' + esc(m.plan) + ' · ' + date(m.expires) + '<p>Visits: ' + data.visits.filter(v => v.uid === id).length + '</p>' + (['Paused', 'Active'].includes(s) ? btn(s === 'Paused' ? 'Resume' : 'Pause', s === 'Paused' ? 'Active' : 'Paused', id) + btn('Cancel membership', 'Cancelled', id) : '') + (s !== 'Paused' ? form('sell', input('', 'uid', 'hidden', id) + select('Record an offline payment', 'plan', data.plans.filter(p=>p.cents>0).map(p => [p.name, p.name + ' · ' + money(p.cents) + ' / ' + p.days + ' days'])) + '<p>No card will be charged. Renewals extend active terms. A new plan name takes effect immediately.</p>', 'Record payment & activate') : '<p>Resume to renew. Pausing does not extend expiry.</p>'));
 }
 function roster(id) {
   const c = data.classes.find(c => c.id === id),
@@ -466,6 +534,13 @@ async function click(a, key) {
       return show('Club details',form('club',(id?input('','id','hidden',id):'')+input('Name','name','text',c.name)+input('Address','address','text',c.address)+input('Hours','hours','text',c.hours)+input('Amenities','amenities','text',c.amenities)+input('Occupancy limit','capacity','number',c.capacity||80)));
     }
     case 'goal':return show('Weekly target',form('goal',input('Sessions in seven days','goal','number',data.preference.goal,'min="1" max="14"')));
+    case 'print':return window.print()
+    case 'range':period=id;render();return
+    case 'machine':return show('Equipment · '+siteName(site().id),form(a,input('Equipment name','label')+input('Zone','zone')))
+    case 'report':return show('Take out of service',form(a,input('','id','hidden',id)+input('Describe the equipment issue','issue'),'Open ticket'))
+    case 'repair':if(confirm('Confirm the equipment was inspected and is ready for use.'))return change(a,{id});return
+    case 'expense':return show('Expense · '+siteName(site().id),form(a,input('Description','description')+input('Cost in USD','price','number','','min="0.01" step="0.01"')))
+    case 'trial':if(confirm('Start a seven-day trial without a charge?'))return change(a,{uid:id});return
     case 'log':return logDialog()
     case 'food':return foodDialog()
     case 'custom':return portion()
@@ -566,7 +641,7 @@ document.addEventListener('click', e => {
   if (b) click(b.dataset.a, b.dataset.id).catch(fail);
 });
 setInterval(() => {
-  if (data && !modal.open && !busy && !document.hidden && ['Overview', 'Visits', 'Classes','Clubs'].includes(page)) refresh().catch(fail);
+  if (data && !modal.open && !busy && !document.hidden && ['Overview', 'Visits', 'Classes','Clubs','Equipment'].includes(page)) refresh().catch(fail);
 }, 15000);
 const basePath=location.pathname.startsWith('/peak')?'/peak':'';
 fetch(basePath+'/health').then(r => r.json()).then(r => {
