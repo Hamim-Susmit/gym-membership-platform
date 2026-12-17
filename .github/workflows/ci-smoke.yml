@@ -5,19 +5,57 @@ on:
     branches:
       - main
       - dev
-  workflow_dispatch: {}
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
-  smoke:
-    if: ${{ secrets.SMOKE_API_URL != '' }}
+  local-auth:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      SMOKE_API_URL: ${{ secrets.SMOKE_API_URL }}
+      DATABASE_URL: postgresql://postgres:fixture@localhost:5432/postgres
+      JWT_SECRET: test-only-signing-key-for-local-booking-test
+      JWT_REFRESH_SECRET: test-only-refresh-key-for-local-booking-test
+      SMOKE_API_URL: http://localhost:4000
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: '22'
+      - working-directory: backend
+        run: |
+          npm ci
+          npm run build
+          npx prisma db push
+          node dist/index.js &
+          curl --fail --retry 12 --retry-connrefused --retry-delay 1 "$SMOKE_API_URL/health/ready"
+          node ../scripts/smoke-test.js
+  smoke:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    env:
+      SMOKE_API_URL: ${{ secrets.SMOKE_API_URL }}
+    steps:
+      - run: test -n "$SMOKE_API_URL"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Install dependencies
         run: npm ci
       - name: Run smoke test
