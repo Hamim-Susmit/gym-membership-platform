@@ -1,6 +1,6 @@
 FROM node:24-bookworm-slim
 WORKDIR /app
-COPY server.js store.js wellness.js foods.json database.js stripe.js schema.sql ./
+COPY enterprise.js server.js store.js wellness.js foods.json database.js stripe.js schema.sql ./
 COPY public/ public/
 COPY vendor/ vendor/
 RUN mkdir /data && chown node:node /data

@@ -83,14 +83,23 @@ with sync_playwright() as p:
     click(admin,"Create account")
     click(admin,"Record payment & activate")
     admin.get_by_text('Saved',exact=True).wait_for()
-    for tab in ['Members','Equipment','Insights','Billing','Team','Inbox','Account']:
+    for tab in ['Executive','Operations','Members','Equipment','Insights','Billing','Team','Inbox','Account']:
         click(admin,tab)
         admin.wait_for_timeout(150)
         assert admin.locator('section').count()
-    for tab in ['Overview','Clubs','Equipment','Progress','Nutrition','Devices','Visits','Classes','Training','Billing','Inbox','Account']:
+    for tab in ['Support','Overview','Clubs','Equipment','Progress','Nutrition','Devices','Visits','Classes','Training','Billing','Inbox','Account']:
         click(member,tab)
         member.wait_for_timeout(150)
         assert member.evaluate('document.documentElement.scrollWidth<=innerWidth'),tab
+    guest=browser.new_page(viewport={"width":390,"height":880})
+    guest.set_default_timeout(5000)
+    guest.goto("http://127.0.0.1:3000/discover")
+    click(guest,"Start free trial →")
+    for key,value in dict(name="Trial",email="trialbrowser@peak.test",password="sample-password").items():
+        guest.locator(f"dialog [name={key}]").fill(value)
+    guest.locator("dialog [name=accept]").check()
+    click(guest,"Activate trial")
+    guest.get_by_text("Welcome back",exact=True).wait_for()
     assert not errors,errors
     browser.close()
     print("Four-role browser smoke passed")

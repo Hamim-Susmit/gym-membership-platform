@@ -33,7 +33,7 @@ function email(s) {
   check(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s), 'Enter a valid email.');
   return s;
 }
-async function open(file, demo = false) {
+async function open(file, demo = false, credentials = process.env) {
   const {
     all,
     one,
@@ -70,8 +70,8 @@ async function open(file, demo = false) {
     await run('INSERT INTO settings VALUES(?)', Number(demo));
     await run("INSERT INTO plans VALUES ('Essential',3900,30),('Plus',6900,30),('Annual',59900,365)");
     if (!demo) {
-      check(process.env.OWNER_PASSWORD && process.env.OWNER_EMAIL, 'Set OWNER_EMAIL and OWNER_PASSWORD.');
-      await add('Club owner', process.env.OWNER_EMAIL, process.env.OWNER_PASSWORD, 'Owner');
+      check(credentials.OWNER_PASSWORD && credentials.OWNER_EMAIL, 'Set OWNER_EMAIL and OWNER_PASSWORD.');
+      await add('Club owner', credentials.OWNER_EMAIL, credentials.OWNER_PASSWORD, 'Owner');
       return;
     }
     const now = Date.now(),
@@ -123,13 +123,24 @@ async function open(file, demo = false) {
     return await user(s.uid);
   }
   const wellness=require('./wellness')({one,all,run,update,check,number,field});
+  const enterprise=require('./enterprise')({one,all,run,atomic,update,add,notify,field,number,check})
   async function snapshot(u) {
+    const bound=await enterprise.scope(u.id)
+    const site=bound||(await preference(u.id)).club
+    const extra=await enterprise.state(u,site)
+    if(bound) return {
+      ...extra,me:u,bound,now:Date.now(),preference:{club:bound},
+      clubs:[{...await one('SELECT * FROM clubs WHERE id=?',bound),inside:await occupancy(bound)}],
+      team:[u],members:[],notices:await all('SELECT * FROM notices WHERE uid=? ORDER BY id DESC LIMIT 50',u.id),
+      equipment:await all("SELECT id,label,zone,club,issue,CASE WHEN issue IS NOT NULL THEN 'Maintenance' WHEN occupant IS NULL THEN 'Available' ELSE 'In use' END AS state FROM equipment WHERE club=?",bound),
+      repairs:await all('SELECT r.*,e.label,e.club FROM repairs r JOIN equipment e ON e.id=r.equipment WHERE e.club=? ORDER BY r.id DESC',bound)
+    }
     const member = u.role === 'Member',
       trainer = u.role === 'Trainer',
       desk = !member && !trainer;
     const uid = member ? u.id : null;
     return {
-      me: u,
+      ...extra,me: u,
       equipment:(await all('SELECT * FROM equipment ORDER BY zone,label')).map(e=>({
         id:e.id,club:e.club,label:e.label,zone:e.zone,
         state:e.issue?'Maintenance':e.occupant===u.id?'Yours':e.occupant?'In use':'Available',
@@ -204,7 +215,11 @@ async function open(file, demo = false) {
     }
     let result = {},
       ref = u.id;
-    const site = (await preference(u.id)).club;
+    const bound=await enterprise.scope(u.id)
+    if(bound)allow(['stock','ticket','resolve','returnMachine','repair','report','password','profile','read'].includes(action))
+    const site = bound||(await preference(u.id)).club;
+    const handled=await enterprise.act(u,site,action,b)
+    if(handled)return handled
     const location = await one('SELECT * FROM clubs WHERE id=?', site);
     if(wellness.actions.has(action)||action==='log'){
       allow(member);
@@ -252,14 +267,17 @@ async function open(file, demo = false) {
           allow(member);
           check(active(u,now)&&await one('SELECT id FROM visits WHERE uid=? AND club=? AND departure IS NULL',u.id,site),'Check in at this club first.',409);
           check(!e.issue&&!e.occupant&&!await one('SELECT id FROM equipment WHERE occupant=?',u.id),'Machine unavailable or already using another machine.',409);
+          await run('INSERT INTO machine_sessions(equipment,begins) VALUES(?,?)',e.id,now)
           await run('UPDATE equipment SET occupant=? WHERE id=?',u.id,e.id);
         }else if(action==='returnMachine'){
           allow(desk||e.occupant===u.id);
+          await run('UPDATE machine_sessions SET ends=? WHERE equipment=? AND ends IS NULL',now,e.id)
           await run('UPDATE equipment SET occupant=NULL WHERE id=?',e.id);
         }else if(action==='report'){
           allow(desk||u.role==='Trainer'||!!await one('SELECT id FROM visits WHERE uid=? AND club=? AND departure IS NULL',u.id,site));
           check(!e.issue,'Already reported.',409);
           const issue=field(b.issue,200);
+          await run('UPDATE machine_sessions SET ends=? WHERE equipment=? AND ends IS NULL',now,e.id)
           await run('UPDATE equipment SET issue=?,occupant=NULL WHERE id=?',issue,e.id);
           await run('INSERT INTO repairs(equipment,opened,issue) VALUES(?,?,?)',e.id,now,issue);
           if(e.occupant)await notify(e.occupant,e.label+' is out of service. Please contact the desk.');
@@ -360,7 +378,16 @@ async function open(file, demo = false) {
           check(p&&p.cents>0, 'Choose a paid plan.');
           check(!(await one('SELECT uid FROM customers WHERE uid=? AND subscription IS NOT NULL', m.id)), 'Manage online billing in Stripe.', 409);
           check(m.state !== 'Paused', 'Resume before renewal.');
+          let code=''
+          if(b.code){
+            code=field(b.code,20).toUpperCase()
+            const promo=await one('SELECT discount FROM promos WHERE code=? AND ends>?',code,now)
+            check(promo&&!await one('SELECT uid FROM redeemed WHERE uid=? AND code=?',m.id,code),'Invalid, expired or already used code.',409)
+            p.cents=Math.max(1,Math.round(p.cents*(100-promo.discount)/100))
+          }
           ref = await run('INSERT INTO ledger(club,uid,plan,cents,paid,prior,oldplan,oldstate) VALUES(?,?,?,?,?,?,?,?)', site, m.id, p.name, p.cents, now, m.expires, m.plan, m.state);
+          if(code)await run('INSERT INTO redeemed VALUES(?,?,?)',m.id,code,ref)
+          if(code)result.message='Recorded $'+(p.cents/100).toFixed(2)
           const end = (active(m, now) ? m.expires : now) + p.days * day;
           await run("UPDATE users SET plan=?,state='Active',expires=? WHERE id=?", p.name, end, m.id);
           await notify(m.id, p.name + ' membership recorded for ' + p.days + ' days.');
@@ -427,6 +454,7 @@ async function open(file, demo = false) {
         allow(desk);
         ref = number(b.uid);
         check(await update('UPDATE visits SET departure=? WHERE uid=? AND departure IS NULL AND club=?', now, ref, site), 'No open visit.', 409);
+        await run('UPDATE machine_sessions SET ends=? WHERE ends IS NULL AND equipment IN (SELECT id FROM equipment WHERE occupant=?)',now,ref)
         await run('UPDATE equipment SET occupant=NULL WHERE occupant=?',ref);
         await run('UPDATE guests SET departed=? WHERE uid=? AND club=? AND redeemed IS NOT NULL AND departed IS NULL', now, ref, site);
         break;
@@ -525,6 +553,7 @@ async function open(file, demo = false) {
       preference,
       demo
     }),
+    catalog:enterprise.catalog,register:enterprise.register,remind:enterprise.remind,
     login,
     session,
     snapshot,

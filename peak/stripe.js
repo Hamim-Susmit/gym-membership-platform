@@ -96,6 +96,7 @@ function billing({
           (await run("UPDATE customers SET subscription=NULL,status='ended' WHERE uid=?", uid));(await notify(uid, 'Auto-renewal has ended. Your paid term remains available.'));
         }
       } else if (event.type === 'invoice.payment_failed') {
+        if (sub === account.subscription) await run("UPDATE customers SET status='past_due' WHERE uid=?",uid);
         if (sub === account.subscription) await notify(uid, 'Payment failed. Update your billing details in the portal.');
       } else {
         const plan = info?.metadata?.peak_plan;
