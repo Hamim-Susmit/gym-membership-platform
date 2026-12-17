@@ -1,6 +1,6 @@
 # Peak Athletic Club
 
-A multi-location gym membership platform with four roles, QR entry, equipment management, coaching, nutrition, wearable activity imports and billing. Run the club locally with Node.js 24. No database service or external account is needed for the demo.
+A full-stack gym platform with independent organization databases, branch permissions, public trial onboarding, QR entry, billing, coaching, nutrition, phone-mediated activity imports and executive reporting. Run the club locally with Node.js 24. No database service or external account is needed for the demo.
 
 ```sh
 cd peak
@@ -8,6 +8,8 @@ npm start
 ```
 
 Open http://127.0.0.1:3000 and choose a demo role. For two concurrent roles use separate browser profiles. All example names, visits, payments and clubs are synthetic.
+
+Explore [public onboarding](http://127.0.0.1:3000/discover) locally. See [the operations guide and remaining work](peak/ENTERPRISE.md) and [synthetic model benchmarks](peak/analytics/README.md).
 
 | Role | Try it |
 | --- | --- |

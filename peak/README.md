@@ -2,6 +2,8 @@
 
 A multi-location membership system for a front desk, trainers, members and a club owner. The web client and HTTP API run in one Node.js 24 process. SQLite is the default. PostgreSQL through Prisma is optional. All runtime code ships in this folder.
 
+[Public onboarding, branch operations, executive metrics and recovery](ENTERPRISE.md) · [Model evaluation](analytics/README.md)
+
 ## Run locally
 
 Install Node.js 24, open a terminal in this directory and run:
@@ -77,7 +79,7 @@ The container starts in private mode. Back up the SQLite file with the SQLite ba
 
 ## Multiple clubs and progress
 
-Choose a club from the header before recording an entry, payment or class. The selected club filters class schedules and guest admission. All members have network-wide access. Team roles are network-wide too. The club selector does not enforce franchise isolation. Occupancy includes guests. Member checkout closes their guests’ open visits at that site. Guest passes expire within 24 hours or at the end of the membership, whichever comes first. Limit two non-revoked passes in 30 days.
+Choose a club from the header before recording an entry, payment or class. The selected club filters class schedules and guest admission. All members have network-wide access. Staff may be restricted to one branch by the owner. Network staff, trainers and owners retain their organization-wide roles. Occupancy includes guests. Member checkout closes their guests’ open visits at that site. Guest passes expire within 24 hours or at the end of the membership, whichever comes first. Limit two non-revoked passes in 30 days.
 
 The dashboard mixes network totals with explicitly labeled selected-club occupancy. Progress shows self-logged minutes, perceived effort and a rolling seven-day goal. Completing a coach assignment and logging a workout are separate actions.
 
@@ -106,7 +108,7 @@ An unpaid or expired member can select a plan in Billing. For Stripe, 30-day and
 
 ## Operational limits
 
-Use one server instance for local SQLite. Role-scoped state responses load full histories and synchronous password hashing is intended for modest traffic. Review access controls, retention, backup recovery, front-proxy limits, HTTPS, password recovery and monitoring before onboarding real users. Email delivery, wearables and cross-franchise data isolation are outside this version. The private browser sandbox stores fictional data in memory and resets on reload. It is independent of the persistent server.
+Use one server instance for local SQLite. Role-scoped state responses load full histories and synchronous password hashing is intended for modest traffic. Review access controls, retention, backup recovery, front-proxy limits, HTTPS, password recovery and monitoring before onboarding real users. Email delivery is unavailable. See WELLNESS.md for phone-mediated device imports and ENTERPRISE.md for hostname isolation. The private browser sandbox stores fictional data in memory and resets on reload. It is independent of the persistent server.
 
 ## Member wellness and club operations
 

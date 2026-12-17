@@ -87,3 +87,24 @@ Device values are self-reported by the client. Do not use them as proof of ident
 | /api/expense | description, cents. Owner only |
 | /api/trial | uid. Staff or owner. New member only |
 | /api/favorite | id of trainer. Toggles own favorite |
+
+## Enterprise endpoints
+
+GET /api/catalog returns anonymous public content. POST /api/register requires name, email, password, numeric club and accept equal to trial-v1, with optional invite. Enable PUBLIC_TRIALS=1 for private development. The endpoint creates an account without a session. Sign in separately.
+
+Additional POST actions under /api/ use JSON. Each operation derives the actor from the session. A branch-limited staff session receives a reduced state payload and cannot choose a new club. See [operations](ENTERPRISE.md) for scope and pricing rules.
+
+| Action | Fields | Access |
+| --- | --- | --- |
+| scope | uid, club (0 restores network desk) | Owner |
+| shift, unshift | uid, start in ms, minutes, cents or id for removal | Owner |
+| stock | item, signed integer qty | Local desk or owner |
+| ticket, resolve | kind and body or id and reply | Members can open Support. Team members can report Incident. Local desk resolves |
+| measure, eraseMeasure | grams and waist in mm or id | Member, self |
+| saveClass, pin | id for class, or machine id with slot 0–36 | Member saves. Owner positions |
+| vacation | days 1–30 or resume true | Member, self |
+| review, publishReview | stars and body or member id | Visitor with recorded visit submits. Owner toggles publication |
+| promo | code, discount percent, days | Owner |
+| sponsor, linkGroup | name, kind, seats, discount or uid and sponsor name (empty unlinks) | Owner |
+| invite | Empty object | Member |
+| sell | uid, plan, optional code or redeem | Network desk or owner |
