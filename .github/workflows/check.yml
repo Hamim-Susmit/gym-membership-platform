@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install playwright && python -m playwright install --with-deps chromium
+      - run: python -m pip install playwright pillow zxing-cpp && python -m playwright install --with-deps chromium
       - name: Browser workflows
         run: |
           DB_FILE=:memory: node server.js &
@@ -59,8 +59,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm install --legacy-peer-deps --no-audit --no-fund
-      - run: git diff --stat package-lock.json && git diff package-lock.json |head -160
+      - run: npm ci --no-audit --no-fund
       - run: npx tsc --noEmit --skipLibCheck --jsx react-native --esModuleInterop --target es2022 --moduleResolution node Peak.tsx
       - run: EXPO_PUBLIC_PEAK_URL=https://example.test npx expo export --platform android --max-workers 2 && EXPO_PUBLIC_PEAK_URL=https://example.test npx expo export --platform ios --max-workers 2
   web:

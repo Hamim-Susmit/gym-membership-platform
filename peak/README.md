@@ -1,6 +1,6 @@
 # Peak Athletic Club
 
-A single-club membership system for a front desk, trainers, members and a club owner. The web client and HTTP API run in one Node.js 24 process. SQLite persists the data. All runtime code ships in this folder.
+A multi-location membership system for a front desk, trainers, members and a club owner. The web client and HTTP API run in one Node.js 24 process. SQLite is the default. PostgreSQL through Prisma is optional. All runtime code ships in this folder.
 
 ## Run locally
 
@@ -54,12 +54,12 @@ npm test
 The automated checks run against isolated databases. The browser test requires a fresh disposable demo server on port 3000. In a second terminal run:
 
 ```sh
-python -m pip install playwright
+python -m pip install playwright pillow zxing-cpp
 python -m playwright install chromium
 python test/browser.py
 ```
 
-The GitHub Actions workflow runs both suites when this folder is the repository root. If using a monorepo subdirectory, place the workflow under the root .github/workflows directory and set the working directory accordingly.
+The repository workflow runs these checks from the peak directory. PostgreSQL CI uses an isolated database. Never point PEAK_TEST_POSTGRES at a database with real records.
 
 ## Private local setup
 
@@ -75,8 +75,35 @@ docker run --rm -p 127.0.0.1:3000:3000 -v peak-data:/data -e OWNER_EMAIL -e OWNE
 
 The container starts in private mode. Back up the SQLite file with the SQLite backup API or stop the server before copying the database and sidecars together. Test recovery against a separate copy. The process supports PORT, HOST, DB_FILE and SECURE_COOKIE=1 for HTTPS. Keep localhost binding for ordinary development.
 
-## Scope and repository fit
+## Multiple clubs and progress
 
-This is a standalone portfolio implementation of the workflows outlined in [gym-membership-platform](https://github.com/Hamim-Susmit/gym-membership-platform), [Fitness-Platform](https://github.com/Hamim-Susmit/Fitness-Platform) and [new-gym](https://github.com/Hamim-Susmit/new-gym). It has its own accounts, database and API. It does not share sessions or synchronize with Prisma, Supabase, Next.js or Expo. It can run alongside those projects on a different port.
+Choose a club from the header before recording an entry, payment or class. The selected club filters class schedules and guest admission. All members have network-wide access. Team roles are network-wide too. The club selector does not enforce franchise isolation. Occupancy includes guests. Member checkout closes their guests’ open visits at that site. Guest passes expire within 24 hours or at the end of the membership, whichever comes first. Limit two non-revoked passes in 30 days.
 
-Designed for one club and small data volumes. The API returns whole role-scoped snapshots. Password hashing is synchronous. The ledger records offline transactions only. Native mobile releases, multi-location separation, card processing, scheduled billing, email delivery, password recovery and public hosting are outside this build. Before using personal data, review permissions, retention, backups, HTTPS, account recovery, logging, rate limits behind proxies and deployment security. See [API.md](API.md) for request contracts.
+The dashboard mixes network totals with explicitly labeled selected-club occupancy. Progress shows self-logged minutes, perceived effort and a rolling seven-day goal. Completing a coach assignment and logging a workout are separate actions.
+
+## PostgreSQL and Next.js
+
+Run from the repository root. Use an empty PostgreSQL database exclusively for Peak. Set DATABASE_URL to its connection string through your environment. The Prisma client uses parameterized SQL and the tables defined in peak/postgres.sql. The application creates missing tables during startup. A transaction advisory lock serializes membership, payment, entry and booking changes. The original Prisma entities, accounts and JWT sessions are independent. No existing data is imported.
+
+```sh
+(cd backend && npm install && npm run prisma:generate)
+(cd peak && DB_FILE=postgres PORT=3900 PEAK_PREFIX=/peak npm start)
+# In a second terminal
+(cd web-app && npm install && PEAK_ORIGIN=http://127.0.0.1:3900 npm run dev)
+```
+
+Open http://localhost:3000/peak through Next.js. Omit PEAK_PREFIX when serving the Node UI directly. The commands above initialize demo data. Use a different empty database and DEMO=0 with owner credentials for private mode. The standalone Dockerfile supports SQLite only.
+
+## Native client
+
+From mobile-app run npm ci and then set EXPO_PUBLIC_PEAK_URL to the reachable HTTPS origin of the API, without a trailing slash. Start with npx expo start using an SDK 51 compatible build. Do not expose demo credentials to the internet. The original app is selected when the environment variable is absent. The native screen uses Expo SecureStore and Camera. It supports session refresh by pull-down, switching clubs, displaying and scanning passes, visit history, class registration, workouts and inbox. Additional management actions open the web UI with separate authentication. CI exports JavaScript bundles. Physical-device testing, signing, store review and release are separate tasks.
+
+## Online payments
+
+Leave Stripe unset for the offline ledger. In private mode set STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and APP_URL on the server only. APP_URL is the trusted HTTPS return URL. Start with test keys and a dedicated Stripe account. Configure a portal for payment methods and cancellation. Disable plan switching and enable the provider’s duplicate subscription prevention. Point a signed webhook at /api/webhook on the API origin. Subscribe to invoice.paid, invoice.payment_failed and customer.subscription.deleted.
+
+An unpaid or expired member can select a plan in Billing. For Stripe, 30-day and 365-day plans use calendar months and years. Access changes only when a signed paid invoice arrives. The portal handles online cancellation. Previously paid access lasts through the recorded period. The offline refund button cannot reverse a Stripe payment. Provider refunds, disputes and prorated adjustments require manual reconciliation. The integration assumes one USD subscription and one recurring item per account. Test duplicate deliveries, checkout abandonment and cancellation before enabling live keys.
+
+## Operational limits
+
+Use one server instance for local SQLite. Role-scoped state responses load full histories and synchronous password hashing is intended for modest traffic. Review access controls, retention, backup recovery, front-proxy limits, HTTPS, password recovery and monitoring before onboarding real users. Email delivery, wearables and cross-franchise data isolation are outside this version. The private browser sandbox stores fictional data in memory and resets on reload. It is independent of the persistent server.

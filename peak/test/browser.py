@@ -1,4 +1,7 @@
 """Optional UI smoke test. Run with a fresh local demo server on port 3000."""
+from io import BytesIO
+from PIL import Image
+import zxingcpp
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
     browser=p.chromium.launch(headless=True)
@@ -19,6 +22,8 @@ with sync_playwright() as p:
     member=page("Member",390)
     click(member,"My QR pass")
     code=member.locator("code").inner_text()
+    frame=Image.open(BytesIO(member.locator("svg.qr").screenshot())).convert("RGB")
+    assert zxingcpp.read_barcode(frame).text==code
     click(member,"Close")
     click(member,"Classes")
     click(member,"Join waitlist")
@@ -54,7 +59,7 @@ with sync_playwright() as p:
         click(admin,tab)
         admin.wait_for_timeout(150)
         assert admin.locator('section').count()
-    for tab in ['Overview','Visits','Classes','Training','Billing','Inbox','Account']:
+    for tab in ['Overview','Clubs','Progress','Visits','Classes','Training','Billing','Inbox','Account']:
         click(member,tab)
         member.wait_for_timeout(150)
         assert member.evaluate('document.documentElement.scrollWidth<=innerWidth'),tab

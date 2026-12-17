@@ -38,3 +38,22 @@ curl -s -b "$jar" http://127.0.0.1:3000/api/state
 curl -s -b "$jar" -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:3000/api/logout
 rm "$jar"
 ```
+
+## Club, journal and subscription commands
+
+The state response includes clubs with occupancy, the selected preference, guests, private training logs and billing availability. Native clients use POST /api/login with native set to true and send the returned token in an Authorization Bearer header. Browser sign-in uses cookies.
+
+| POST path | Body | Access |
+| --- | --- | --- |
+| /api/club | optional id, name, address, amenities, hours, capacity | Owner |
+| /api/choose | club ID as club | All roles |
+| /api/guest | name | Active member |
+| /api/admit or /api/depart | guest id | Staff or owner at the selected club |
+| /api/revoke | guest id | Host, staff or owner |
+| /api/goal | goal from 1 to 14 | Member |
+| /api/log | title, minutes from 1 to 600, effort from 1 to 10 | Member |
+| /api/checkout | plan name as plan | Member, configured private mode |
+| /api/portal | {} | Member with linked customer |
+| /api/webhook | Unmodified JSON and Stripe-Signature header | Stripe |
+
+The server validates the exact webhook body and a five-minute signature window. Duplicate invoice IDs never create a second receipt.
