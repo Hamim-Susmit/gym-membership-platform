@@ -1,4 +1,6 @@
 # Training, nutrition and devices
+ 
+Progress lets a member explicitly store and delete weight and waist readings. This is separate from the transient workout calculator. The API excludes readings from staff and owner snapshots. Database files and backups contain these values. Use fictional data for demos.
 
 Use the Member role. Training includes movement cues, an exercise library and timed routines. Select the actual activity and session duration before logging. Body weight is optional and used transiently to calculate energy. It is not a profile field. The stored workout record contains the resulting estimate, minutes, effort, title and activity type. Estimated calories and duration can imply approximate weight, so treat the log as sensitive.
 

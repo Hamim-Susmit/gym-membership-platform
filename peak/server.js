@@ -11,7 +11,11 @@ function start({
   host = '127.0.0.1'
 } = {}) {
   // Each configured DNS name gets its own SQLite database and owner.
-  const registry=new Map()
+  const registry=new Map(),databases=[]
+  const attach=(name,file,ready)=>{
+    registry.set(name,ready)
+    if(file!==':memory:'&&file!=='postgres')databases.push(file)
+  }
   if(tenants){
     if(demo||process.env.STRIPE_SECRET_KEY||process.env.STRIPE_WEBHOOK_SECRET)throw Error('Use private mode and separate payment infrastructure for managed hosts.')
     const names=Object.keys(tenants)
@@ -21,16 +25,28 @@ function start({
     for(const name of names){
       const db=root+'/'+name+'.sqlite'
       if(fs.existsSync(db)&&fs.lstatSync(db).isSymbolicLink())throw Error('Invalid database path')
-      registry.set(name,open(db,false,tenants[name]))
+      attach(name,db,open(db,false,tenants[name]))
     }
-  }else registry.set('*',open(file,demo))
+  }else attach('*',file,open(file,demo))
   const reminders=setInterval(async()=>{
     for(const pending of registry.values()){
       try{await (await pending).remind()}catch{console.error('Reminder job failed')}
     }
   },3600000)
   reminders.unref()
-  const attempts = new Map();
+  const attempts = new Map(), traffic = new Map()
+  const cleanup=setInterval(()=>{
+    for(const [k,t] of attempts)if(t.at(-1)<Date.now()-60000)attempts.delete(k)
+    for(const [k,t] of traffic)if(t.until<=Date.now())traffic.delete(k)
+  },60000)
+  cleanup.unref()
+  const backups=process.env.BACKUP_DIR&&setInterval(async()=>{
+    for(const db of databases){
+      try{await require('./recovery').snapshot(db,process.env.BACKUP_DIR)}
+      catch{console.error('Scheduled SQLite backup failed')}
+    }
+  },86400000)
+  backups?.unref()
   const files = {
     '/discover': ['index.html', 'text/html'],
     '/': ['index.html', 'text/html'],
@@ -38,6 +54,10 @@ function start({
     '/style.css': ['style.css', 'text/css']
   };
   const server = http.createServer(async (req, res) => {
+    if(process.env.PEAK_LOG==='1'){
+      const at=Date.now()
+      res.on('finish',()=>console.log(JSON.stringify({at,method:req.method,status:res.statusCode,ms:Date.now()-at})))
+    }
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; media-src 'self' blob:");
@@ -51,6 +71,12 @@ function start({
       const hostname=(req.headers.host||'').toLowerCase().split(':')[0]
       const ready=registry.get(tenants?hostname:'*')
       if(!ready)return send({error:'Unknown organization'},421)
+      const peer=(tenants?hostname:'*')+':'+req.socket.remoteAddress
+      if(req.url.startsWith('/api/')&&req.url!=='/api/webhook'){
+        const now=Date.now()
+        if(!traffic.has(peer)||traffic.get(peer).until<=now)traffic.set(peer,{until:now+60000,count:0})
+        if(++traffic.get(peer).count>600)return send({error:'Request limit reached.'},429)
+      }
       const store=await ready
       if(req.url==='/api/catalog'&&req.method==='GET')return send({...await store.catalog(),registration:demo||process.env.PUBLIC_TRIALS==='1'})
       const path = req.url;
@@ -69,7 +95,7 @@ function start({
       if (req.method !== 'POST' || !path.startsWith('/api/')) return send({
         error: 'Not found'
       }, 404);
-      if (req.headers['content-type']?.split(';')[0] !== 'application/json' || req.headers['sec-fetch-site'] === 'cross-site') return send({
+      if (req.headers['content-type']?.split(';')[0] !== 'application/json' || ['cross-site','same-site'].includes(req.headers['sec-fetch-site'])) return send({
         error: 'Invalid request'
       }, 403);
       let raw = '';
@@ -93,7 +119,7 @@ function start({
         res.setHeader('Set-Cookie', 'peak=' + value + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + (value ? 28800 : 0) + (process.env.SECURE_COOKIE === '1' ? '; Secure' : ''));
       }
       if (action === 'login'||action==='register') {
-        const ip = hostname+':'+action+':'+req.socket.remoteAddress;
+        const ip = peer+':'+action;
         const recent = (attempts.get(ip) || []).filter(t => Date.now() - t < 60000);
         if (recent.length >= 10) return send({
           error: 'Try again in one minute.'
@@ -126,7 +152,7 @@ function start({
       }, e.status || 500);
     }
   });
-  server.on('close', () => {clearInterval(reminders);for(const ready of registry.values())ready.then(s=>s.close())});
+  server.on('close', () => {clearInterval(reminders);clearInterval(cleanup);clearInterval(backups);for(const ready of registry.values())ready.then(s=>s.close())});
   return server.listen(port, host);
 }
 if (require.main === module) {

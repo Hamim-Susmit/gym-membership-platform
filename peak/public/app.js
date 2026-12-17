@@ -222,6 +222,17 @@ function logDialog(name='',minutes=20){
     '<div class="pair"><label>Weight · optional<input name="weight" type="number" step="0.1" min="1"></label>'+select('Unit','unit',[['kg','kg'],['lb','lb']])+'</div><output id="caloriePreview"></output><small>Adult MET estimate including resting energy. Weight is used for this calculation only. Never add this estimate to your watch’s active calories.</small>','Save workout'))
   previewEnergy()
 }
+function mapView(list){
+  const slotName=i=>'ABCDEF'[Math.floor((i-1)/6)]+((i-1)%6+1)
+  const cells=Array.from({length:36},(_,k)=>{
+    const slot=k+1
+    const machine=list.find(m=>m.id===data.positions.find(p=>p.slot===slot)?.machine)
+    const label=slotName(slot)
+    if(!machine)return '<span>'+label+'</span>'
+    return btn(label+' · '+esc(machine.label)+'<br>'+esc(machine.state),'mapDetails',machine.id,machine.state==='Available'?'lime':'dark')
+  })
+  return panel('Floor map','<p>Select a machine for details. Unmapped equipment is listed by zone below.</p><div class="scroll"><div class="gridmap">'+cells.join('')+'</div></div>',owner()&&list.length?btn('Place machine','pin'):'')
+}
 function facility(){
   const list=data.equipment.filter(e=>e.club===site().id)
   const zones=[...new Set(list.map(e=>e.zone))]
@@ -233,7 +244,7 @@ function facility(){
   }).join('')+'</div>')).join('')
   const fixes=data.repairs.filter(r=>r.club===site().id)
   return '<section class="pass"><header><h3>'+siteName(site().id)+'</h3>'+(owner()?btn('+ Equipment','machine','','lime'):'')+'</header><h2>'+list.filter(e=>e.state==='Available').length+' / '+list.length+' available</h2>Check in before using equipment. Members report use. Returning a machine or checking out frees it.</section>'+
-    (cards||panel('Equipment',empty('No machines have been added for this location.')))+
+    mapView(list)+(cards||panel('Equipment',empty('No machines have been added for this location.')))+
     (desk()?panel('Maintenance history',table('Machine|Issue|Opened|Closed',fixes.map(r=>[esc(r.label),esc(r.issue),stamp(r.opened),r.closed?stamp(r.closed):badge('Open')]))):'')
 }
 let period=30
@@ -275,7 +286,8 @@ function insights(){
     panel('Expenses',table('Date|Location|Item|Amount',expenses.map(e=>[date(e.created),siteName(e.club),esc(e.description),money(e.cents)])),btn('All expenses CSV','csv','expenses'))
 }
 function favoriteClasses(){
-  return panel('Favorite instructors',data.team.filter(t=>t.role==='Trainer').map(t=>'<article><b>'+who(t.id)+'</b>'+btn(data.favorites.includes(t.id)?'★ Saved':'☆ Save','favorite',t.id)+'</article>').join('')||empty('No trainers yet.'))
+  const titles=[...new Map(data.classes.map(c=>[c.title,c])).values()]
+  return panel('Class preferences','<p>Saved titles come first, followed by favorite coaches and classes you attended.</p><div class="filters">'+titles.map(c=>btn((data.saved.includes(c.title)?'★ ':'☆ ')+esc(c.title),'saveClass',c.id)).join('')+'</div>')+panel('Favorite instructors',data.team.filter(t=>t.role==='Trainer').map(t=>'<article><b>'+who(t.id)+'</b>'+btn(data.favorites.includes(t.id)?'★ Saved':'☆ Save','favorite',t.id)+'</article>').join('')||empty('No trainers yet.'))
 }
 function achievements(){
   const days=new Set(data.logs.map(x=>localKey(new Date(x.created))))
@@ -289,7 +301,9 @@ function achievements(){
 function guides(){
   const routines=data.routines.map(([name,indices],i)=>'<article><div class="grow"><b>'+esc(name)+'</b><small>'+indices.map(n=>esc(data.exercises[n][0])).join(' · ')+'</small></div>'+btn('Start','begin',i,'dark')+'</article>').join('')
   const library=data.exercises.map(([title,area,gear,reps,...steps],i)=>'<details><summary>'+esc(title)+'<small>'+esc(area)+' · '+esc(gear)+' · '+esc(reps)+'</small></summary><ol>'+steps.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ol>'+btn('Practice','practice',i)+'</details>').join('')
-  return panel('Guided routines',routines,btn('+ Log workout','log'))+panel('Exercise library','<p>Warm up at an easy pace. Use a comfortable range, take breaks as needed and stop if you feel pain or dizziness.</p>'+library)
+  const order=data.routines.map(([name],i)=>({name,i,last:data.logs.find(l=>l.title===name)?.created||0})).sort((a,b)=>a.last-b.last)
+  const next=order[0]
+  return panel('Try next · '+esc(next.name),'<p>Rotate through routines, starting with one you have not logged recently. Choose a session that suits you.</p>',btn('Try routine','begin',next.i))+panel('Guided routines',routines,btn('+ Log workout','log'))+panel('Exercise library','<p>Warm up at an easy pace. Use a comfortable range, take breaks as needed and stop if you feel pain or dizziness.</p>'+library)
 }
 let routine
 function begin(name,sequence){
@@ -369,14 +383,20 @@ function classList(cs, compact = false) {
 function classes() {
   const future = c => c.start > data.now && !c.cancelled;
   const upcoming=data.classes.filter(c=>future(c)&&c.club===site().id)
-  if(member())upcoming.sort((a,b)=>Number(data.favorites.includes(b.trainer))-Number(data.favorites.includes(a.trainer)))
+  if(member()){
+    const attended=data.classes.filter(c=>data.bookings.some(b=>b.cid===c.id&&b.status==='Attended'))
+    const rank=c=>4*Number(data.saved.includes(c.title))+2*Number(data.favorites.includes(c.trainer))+Number(attended.some(x=>x.title===c.title))
+    upcoming.sort((a,b)=>rank(b)-rank(a)||a.start-b.start)
+  }
   return (member()?favoriteClasses():'')+panel('Upcoming · '+siteName(site().id), classList(upcoming), member() ? '' : btn('+ Schedule', 'schedule')) + panel('Past & cancelled', classList(data.classes.filter(c => !future(c)&&c.club===site().id).reverse()));
 }
 function training() {
   return panel('Workout plans', data.workouts.map(w => '<article><div class="grow"><b>' + esc(w.title) + '</b><small>' + who(w.trainer) + ' → ' + who(w.uid) + ' · ' + date(w.created) + '</small><p>' + esc(w.instructions) + '</p></div>' + (w.done ? badge('Done') + ' ' + date(w.done) : member() ? btn('Complete', 'complete', w.id) : badge('Assigned')) + '</article>').join('') || empty('No assignments.'), trainer() ? btn('+ Assign', 'workout') : '');
 }
 function billing() {
-  return (member()&&data.checkout&&data.billing?panel('Online billing',btn('Manage subscription','portal')):'')+panel('Plans', data.plans.map((p,i) => '<article><b class="grow">' + esc(p.name) + '</b>' + money(p.cents) + ' / ' + p.days + ' days'+(member()&&data.checkout&&[30,365].includes(p.days)?btn('Subscribe '+(p.days===30?'monthly':'yearly'),'checkout',i):'')+'</article>').join(''), owner() ? btn('Add or edit', 'plan') : '') + panel('Receipts', table('Receipt|Member|Plan|Recorded|Amount|State|', data.payments.map(p => ['#' + p.id, who(p.uid), esc(p.plan), date(p.paid), money(p.cents), badge(p.refunded ? 'Refunded' : 'Paid'), btn('Receipt', 'receipt', p.id) + (owner() && !p.invoice && !p.refunded ? btn('Refund', 'refund', p.id) : '')])), btn('Export CSV', 'csv', 'payments'));
+  const pause=member()?(data.vacation?panel('Paused until '+stamp(data.vacation.until_at),btn('Resume now','resumeVacation')):status(data.me)==='Active'&&!data.billing?panel('Taking a break?',btn('Vacation pause','vacation')):''):''
+  const loyalty=member()?panel('Member rewards · '+data.points+' points','<p>Earn 10 points per paid term and 100 per referred trial member who purchases. Refunds reverse earnings. Redeem 100 points for $5 at the desk on terms over $5. Discounts cannot be combined.</p>'+(data.invite?'<p>Trial referral code <b>'+esc(data.invite.code)+'</b></p>':btn('Get referral code','invite'))+(data.sponsor?'<p>'+esc(data.sponsor.name)+' · '+data.sponsor.discount+'% off at the desk</p>':'')):''
+  return loyalty+pause+(member()&&data.checkout&&data.billing?panel('Online billing',btn('Manage subscription','portal')):'')+panel('Plans', data.plans.map((p,i) => '<article><b class="grow">' + esc(p.name) + '</b>' + money(p.cents) + ' / ' + p.days + ' days'+(member()&&data.checkout&&[30,365].includes(p.days)?btn('Subscribe '+(p.days===30?'monthly':'yearly'),'checkout',i):'')+'</article>').join(''), owner() ? btn('Add or edit', 'plan') : '') + panel('Receipts', table('Receipt|Member|Plan|Recorded|Amount|State|', data.payments.map(p => ['#' + p.id, who(p.uid), esc(p.plan), date(p.paid), money(p.cents), badge(p.refunded ? 'Refunded' : 'Paid'), btn('Receipt', 'receipt', p.id) + (owner() && !p.invoice && !p.refunded ? btn('Refund', 'refund', p.id) : '')])), btn('Export CSV', 'csv', 'payments'));
 }
 function team() {
   return panel('Club team', table('Name|Role|Access', data.team.map(m => [esc(m.name), m.role,m.role==='Staff'?btn(siteName(data.boundaries.find(b=>b.uid===m.id)?.club)||'All clubs','scope',m.id):'Network'])), btn('+ Staff', 'create', 'Staff') + btn('+ Trainer', 'create', 'Trainer')) + panel('Activity log', table('Time|Actor|Action|Reference', data.audit.map(a => [stamp(a.created), who(a.actor), esc(a.action), esc(a.target)])), btn('Export CSV', 'csv', 'audit'));
@@ -447,7 +467,7 @@ document.addEventListener('submit', e => {
     delete b.weight;delete b.unit
   }
   if(action==='measure'){b.grams=Math.round(Number(b.mass)*1000);b.waist=Math.round(Number(b.waist)*10)}
-  for(const k of ['qty','discount','stars'])if(k in b)b[k]=Number(b[k])
+  for(const k of ['qty','discount','stars','slot','seats'])if(k in b)b[k]=Number(b[k])
   if (b.start) b.start = new Date(b.start).getTime();
   if (b.price) b.cents = Math.round(Number(b.price) * 100);
   change(f.dataset.action, b).catch(fail);
@@ -455,7 +475,7 @@ document.addEventListener('submit', e => {
 function manage(id) {
   const m = data.members.find(x => x.id === id),
     s = status(m);
-  show(who(id), (s==='Unpaid'&&!data.trials.some(t=>t.uid===id)?btn('Start free trial','trial',id):'')+'<p>' + esc(m.email) + ' · ' + esc(m.phone) + '</p>' + badge(s) + ' ' + esc(m.plan) + ' · ' + date(m.expires) + '<p>Visits: ' + data.visits.filter(v => v.uid === id).length + '</p>' + (['Paused', 'Active'].includes(s) ? btn(s === 'Paused' ? 'Resume' : 'Pause', s === 'Paused' ? 'Active' : 'Paused', id) + btn('Cancel membership', 'Cancelled', id) : '') + (s !== 'Paused' ? form('sell', input('', 'uid', 'hidden', id) + select('Record an offline payment', 'plan', data.plans.filter(p=>p.cents>0).map(p => [p.name, p.name + ' · ' + money(p.cents) + ' / ' + p.days + ' days'])) + input('Promo code (optional)','code','text','','optional') + '<p>No card will be charged. Renewals extend active terms. A new plan name takes effect immediately.</p>', 'Record payment & activate') : '<p>Resume to renew. Pausing does not extend expiry.</p>'));
+  show(who(id), (s==='Unpaid'&&!data.trials.some(t=>t.uid===id)?btn('Start free trial','trial',id):'')+'<p>' + esc(m.email) + ' · ' + esc(m.phone) + '</p>' + badge(s) + ' ' + esc(m.plan) + ' · ' + date(m.expires) + '<p>Visits: ' + data.visits.filter(v => v.uid === id).length + '</p>' + (['Paused', 'Active'].includes(s) ? btn(s === 'Paused' ? 'Resume' : 'Pause', s === 'Paused' ? 'Active' : 'Paused', id) + btn('Cancel membership', 'Cancelled', id) : '') + (s !== 'Paused' ? form('sell', input('', 'uid', 'hidden', id) + select('Record an offline payment', 'plan', data.plans.filter(p=>p.cents>0).map(p => [p.name, p.name + ' · ' + money(p.cents) + ' / ' + p.days + ' days'])) + input('Promo code (optional)','code','text','','optional')+'<label><input type="checkbox" name="redeem"> Redeem 100 points for $5 with member consent</label><p>Group pricing applies automatically. Discounts cannot be combined.</p>' + '<p>No card will be charged. Renewals extend active terms. A new plan name takes effect immediately.</p>', 'Record payment & activate') : '<p>Resume to renew. Pausing does not extend expiry.</p>'));
 }
 function roster(id) {
   const c = data.classes.find(c => c.id === id),
@@ -535,6 +555,17 @@ function csv(k) {
 async function click(a, key) {
   const id = Number(key);
   switch (a) {
+    case 'invite':return change(a)
+    case 'sponsor':return show('Group pricing',form(a,input('Group name','name')+select('Type','kind',[['Family','Family'],['Corporate','Corporate']])+input('Seat limit','seats','number',4)+input('Discount (%)','discount','number',10)))
+    case 'linkGroup':return show('Update group',form(a,pickMember()+select('Group','sponsor',[['','Remove from group'],...data.sponsors.map(s=>[s.name,s.name])]).replace(' required','')))
+    case 'mapDetails':{
+      const e=data.equipment.find(m=>m.id===id)
+      return show(esc(e.label),'<p>'+esc(e.zone)+' · '+esc(e.state)+'</p>'+(member()&&e.state==='Available'?btn('Start using','use',id):e.state==='Yours'?btn('Release','returnMachine',id):''))
+    }
+    case 'pin':return show('Map position',form(a,select('Machine','id',data.equipment.filter(e=>e.club===site().id).map(e=>[e.id,e.label]))+select('Slot','slot',[[0,'Remove from map'],...Array.from({length:36},(_,i)=>[i+1,'ABCDEF'[Math.floor(i/6)]+(i%6+1)])])))
+    case 'saveClass':return change(a,{id})
+    case 'vacation':return show('Vacation pause',form(a,'<p>This releases all future bookings, guest invites and entry passes. Expiry stays the same. Access resumes on the next hourly check after your pause.</p>'+input('Days','days','number',1,'min="1" max="30"'),'Pause now'))
+    case 'resumeVacation':return change('vacation',{resume:true})
     case 'filterBranch':branchFilter=id;render();return
     case 'excel':return workbook()
     case 'discover':return discover()
@@ -683,7 +714,7 @@ async function discover(){
 function enroll(id){
   if(!publicCatalog.registration)return show('Trial registration','<p>Visit a club during opening hours to activate your trial with the front desk.</p>')
   const d=publicCatalog
-  show('Seven days free',form('register',select('Club','club',[...d.clubs].sort((x,y)=>Number(y.id===id)-Number(x.id===id)).map(c=>[c.id,c.name]))+input('Name','name')+input('Email','email','email')+input('Create password','password','password','','minlength="10" maxlength="128"')+'<p>'+esc(d.terms)+'</p><label><input type="checkbox" name="accept" value="trial-v1" required> I accept these trial terms</label>','Activate trial'))
+  show('Seven days free',form('register',select('Club','club',[...d.clubs].sort((x,y)=>Number(y.id===id)-Number(x.id===id)).map(c=>[c.id,c.name]))+input('Name','name')+input('Email','email','email')+input('Referral code (optional)','invite','text','','optional')+input('Create password','password','password','','minlength="10" maxlength="128"')+'<p>'+esc(d.terms)+'</p><label><input type="checkbox" name="accept" value="trial-v1" required> I accept these trial terms</label>','Activate trial'))
 }
 function operations(){
   const d=data
@@ -691,7 +722,8 @@ function operations(){
   if(member())return cases+panel('Share a review','<p>One anonymous public review per account. Requires a visit to this location and owner approval. Omit personal details.</p>'+form('review',select('Stars','stars',[5,4,3,2,1].map(n=>[n,n]))+input('Review','body','text','','maxlength="240"'),'Submit for review'))+(d.agreement?panel('Your trial agreement','<p>'+esc(d.terms)+'</p>'+date(d.agreement.accepted)+' · '+esc(d.agreement.version)):'')
   const shifts=panel('Scheduled shifts',table('Team member|Location|Start|End|Commission|',d.shifts.map(s=>[who(s.employee),siteName(s.club),stamp(s.begins),stamp(s.ends),money(s.commission),owner()&&s.begins>d.now?btn('Cancel','unshift',s.id):''])),owner()?btn('Schedule shift','shift'):'')
   const stock=desk()?panel('Inventory · '+siteName(site().id),table('Product|On hand',d.stock.map(s=>[esc(s.item),s.qty]))+'<details><summary>Latest movements</summary>'+table('Time|Item|Change|By',d.moves.map(m=>[stamp(m.created),esc(m.item),m.qty,'#'+m.actor]))+'</details>',btn('Adjust stock','stock')):''
-  return shifts+stock+cases+(owner()?panel('Review moderation',table('Club|Stars|Feedback|',d.reviews.map(r=>[siteName(r.club),r.stars,esc(r.body),btn(r.approved?'Hide':'Publish','publishReview',r.uid)])))+panel('Offline discount codes',table('Code|Discount|Expires',d.promos.map(p=>[esc(p.code),p.discount+'%',stamp(p.ends)])),btn('New promotion','promo')):'')
+  const groups=owner()?panel('Family & corporate pricing',table('Group|Type|Seats|Discount|Net sales',d.sponsors.map(g=>[esc(g.name),g.kind,d.links.filter(l=>l.sponsor===g.name).length+' / '+g.limit_count,g.discount+'%',money(amount(d.payments.filter(p=>!p.refunded&&d.sponsored.some(s=>s.receipt===p.id&&s.sponsor===g.name)),'cents'))]))+table('Member|Group',d.links.map(l=>[who(l.uid),esc(l.sponsor)])),btn('New group','sponsor')+btn('Assign member','linkGroup')):''
+  return groups+shifts+stock+cases+(owner()?panel('Review moderation',table('Club|Stars|Feedback|',d.reviews.map(r=>[siteName(r.club),r.stars,esc(r.body),btn(r.approved?'Hide':'Publish','publishReview',r.uid)])))+panel('Offline discount codes',table('Code|Discount|Expires',d.promos.map(p=>[esc(p.code),p.discount+'%',stamp(p.ends)])),btn('New promotion','promo')):'')
 }
 function measurements(){
   const rows=data.measures

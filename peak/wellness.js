@@ -1,4 +1,4 @@
-// Member-only actions bypass the shared staff audit feed. Never save body weight.
+// Member-only actions bypass the shared staff audit feed. The calorie calculator discards its input weight. Explicit progress readings are stored separately.
 const foods = require('./foods.json')
 const activities = [
   ['Bodyweight strength',3.0], ['Level walk · 2.8–3.4 mph',3.8],

@@ -105,6 +105,10 @@ async function open(file, demo = false, credentials = process.env) {
     await run("UPDATE visits SET club=2 WHERE uid%3=0");
     await run("INSERT INTO workouts(uid,trainer,title,instructions,created) VALUES(4,3,'Lower body A','3 rounds · 8 goblet squats, 10 step-ups, 60 seconds rest.',?)", now);
   });
+  if(demo&&!await one('SELECT machine FROM positions')&&!await one("SELECT id FROM audit WHERE action='pin'")){
+    for(const e of await all('SELECT id,club FROM equipment WHERE id<=12 ORDER BY id'))
+      await run('INSERT INTO positions VALUES(?,?,?) ON CONFLICT DO NOTHING',e.id,e.club,[1,2,3,21,22,16][(e.id-1)%6])
+  }
   const user = async id => await one('SELECT id,name,email,role,plan,state,expires,phone FROM users WHERE id=?', id);
   const notify = async (id, msg) => await run('INSERT INTO notices(uid,body,created) VALUES(?,?,?)', id, msg, Date.now());
   const active = (m, at) => m.state === 'Active' && m.expires > at;
@@ -123,13 +127,13 @@ async function open(file, demo = false, credentials = process.env) {
     return await user(s.uid);
   }
   const wellness=require('./wellness')({one,all,run,update,check,number,field});
-  const enterprise=require('./enterprise')({one,all,run,atomic,update,add,notify,field,number,check})
+  const enterprise=require('./enterprise')({one,all,run,atomic,update,add,notify,field,number,check,token})
   async function snapshot(u) {
     const bound=await enterprise.scope(u.id)
     const site=bound||(await preference(u.id)).club
     const extra=await enterprise.state(u,site)
     if(bound) return {
-      ...extra,me:u,bound,now:Date.now(),preference:{club:bound},
+      ...extra,me:u,bound,visits:[],classes:[],workouts:[],bookings:[],counts:[],now:Date.now(),preference:{club:bound},
       clubs:[{...await one('SELECT * FROM clubs WHERE id=?',bound),inside:await occupancy(bound)}],
       team:[u],members:[],notices:await all('SELECT * FROM notices WHERE uid=? ORDER BY id DESC LIMIT 50',u.id),
       equipment:await all("SELECT id,label,zone,club,issue,CASE WHEN issue IS NOT NULL THEN 'Maintenance' WHEN occupant IS NULL THEN 'Available' ELSE 'In use' END AS state FROM equipment WHERE club=?",bound),
@@ -378,6 +382,13 @@ async function open(file, demo = false, credentials = process.env) {
           check(p&&p.cents>0, 'Choose a paid plan.');
           check(!(await one('SELECT uid FROM customers WHERE uid=? AND subscription IS NOT NULL', m.id)), 'Manage online billing in Stripe.', 409);
           check(m.state !== 'Paused', 'Resume before renewal.');
+          const group=await one('SELECT s.* FROM sponsors s JOIN sponsorships p ON p.sponsor=s.name WHERE p.uid=?',m.id)
+          check(!(group&&(b.code||b.redeem))&&!(b.code&&b.redeem),'Discounts cannot be combined.')
+          if(group)p.cents=Math.max(1,Math.round(p.cents*(100-group.discount)/100))
+          if(b.redeem){
+            check(await enterprise.points(m.id)>=100&&p.cents>500,'Requires 100 points and a price over $5.',409)
+            p.cents-=500
+          }
           let code=''
           if(b.code){
             code=field(b.code,20).toUpperCase()
@@ -387,7 +398,9 @@ async function open(file, demo = false, credentials = process.env) {
           }
           ref = await run('INSERT INTO ledger(club,uid,plan,cents,paid,prior,oldplan,oldstate) VALUES(?,?,?,?,?,?,?,?)', site, m.id, p.name, p.cents, now, m.expires, m.plan, m.state);
           if(code)await run('INSERT INTO redeemed VALUES(?,?,?)',m.id,code,ref)
-          if(code)result.message='Recorded $'+(p.cents/100).toFixed(2)
+          if(group)await run('INSERT INTO sponsored_sales VALUES(?,?)',ref,group.name)
+          if(b.redeem)await run('INSERT INTO rewards VALUES(?,?)',ref,100)
+          if(code||group||b.redeem)result.message='Recorded $'+(p.cents/100).toFixed(2)
           const end = (active(m, now) ? m.expires : now) + p.days * day;
           await run("UPDATE users SET plan=?,state='Active',expires=? WHERE id=?", p.name, end, m.id);
           await notify(m.id, p.name + ' membership recorded for ' + p.days + ' days.');
@@ -399,6 +412,7 @@ async function open(file, demo = false, credentials = process.env) {
           const p = await one('SELECT * FROM ledger WHERE id=? AND refunded IS NULL', number(b.id));
           check(!(await one('SELECT invoice FROM invoices WHERE receipt=?', b.id)), 'Online receipts must be handled in Stripe.', 409);
           check(p && !(await one('SELECT id FROM ledger WHERE uid=? AND id>? AND refunded IS NULL', p.uid, p.id)), 'Only the latest outstanding sale can be refunded.', 409);
+          await run('DELETE FROM vacations WHERE uid=?',p.uid)
           await run('UPDATE ledger SET refunded=? WHERE id=?', now, p.id);
           await run('UPDATE users SET plan=?,expires=?,state=? WHERE id=?', p.oldplan, p.prior, p.oldstate, p.uid);
           await release(p.uid, p.oldstate === 'Active' ? Math.max(now, p.prior || 0) : now);
@@ -406,12 +420,29 @@ async function open(file, demo = false, credentials = process.env) {
           ref = p.id;
           break;
         }
+      case 'vacation': {
+        allow(member)
+        const m=await user(u.id)
+        check(!await one('SELECT uid FROM customers WHERE uid=? AND subscription IS NOT NULL',m.id),'Use your billing portal.',409)
+        if(b.resume===true){
+          check(m.state==='Paused'&&await update('DELETE FROM vacations WHERE uid=?',m.id),'Only a vacation pause can be resumed here.')
+          await run("UPDATE users SET state='Active' WHERE id=?",m.id)
+        }else{
+          const until=now+number(b.days,1,30)*day
+          check(active(m,now)&&m.expires>until&&!await one('SELECT id FROM visits WHERE uid=? AND departure IS NULL',m.id),'Check out and choose a period within your active term.')
+          await run('INSERT INTO vacations VALUES(?,?)',m.id,until)
+          await run("UPDATE users SET state='Paused' WHERE id=?",m.id)
+          await release(m.id,now)
+        }
+        break
+      }
       case 'status':
         {
           allow(desk);
           const m = await target();
           check(!(await one('SELECT uid FROM customers WHERE uid=? AND subscription IS NOT NULL', m.id)), 'Manage online billing in Stripe.', 409);
           check(['Active', 'Paused', 'Cancelled'].includes(b.state) && m.expires > now && m.state !== 'Cancelled' && m.state !== b.state, 'Invalid membership transition.');
+          await run('DELETE FROM vacations WHERE uid=?',m.id)
           await run('UPDATE users SET state=? WHERE id=?', b.state, m.id);
           if (b.state !== 'Active') await release(m.id, now);
           await notify(m.id, 'Membership status changed to ' + b.state);
