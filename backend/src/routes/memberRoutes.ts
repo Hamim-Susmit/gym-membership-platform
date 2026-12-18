@@ -1,3 +1,4 @@
+import { adminScope } from "../middleware/rbac.js";
 import { Router } from "express";
 import { prisma } from "../utils/prisma.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
@@ -12,6 +13,7 @@ memberRoutes.get(
   authorizeAnyRole("LOCATION_ADMIN", "SUPER_ADMIN"),
   asyncHandler(async (_req, res) => {
     const members = await prisma.user.findMany({
+      where: { roles: { some: { role: { name: "MEMBER" }, ...adminScope(_req) } } },
       select: {
         id: true,
         firstName: true,

@@ -30,3 +30,52 @@ test('competing reservations, ownership, cancellation and rebooking', async t =>
   assert.equal((await call(users[winner])).status,201);
   assert.equal(await prisma.classBooking.count({where:{classId:session.id,status:'BOOKED'}}),1);
 });
+
+test('web endpoints enforce current roles and location assignments', async t => {
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(async () => { server.close(); await prisma.$disconnect(); });
+  const base = 'http://127.0.0.1:'+server.address().port;
+  const response = await fetch(base+'/auth/register', {
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({email:crypto.randomUUID()+'@example.test',password:crypto.randomUUID(),
+      firstName:'Web',lastName:'Tester',roles:[{name:'SUPER_ADMIN'}]})
+  });
+  const {user,accessToken} = await response.json();
+  assert.deepEqual(user.roles.map(r=>r.name),['MEMBER']);
+  const get = async (path,status=200) => {
+    const r=await fetch(base+path,{headers:{Authorization:'Bearer '+accessToken}});
+    assert.equal(r.status,status,path);
+    return r.json();
+  };
+  await get('/checkins');
+  await get('/notifications');
+  for(const path of ['/admin/announcements','/reports','/members','/trainers','/trainer/clients','/trainer/sessions']) await get(path,403);
+  const branches=await Promise.all(['East','West'].map(name=>prisma.location.create({data:{name,address:'Street',city:'Town',state:'NY',
+    postalCode:'00000',country:'US',timezone:'UTC',amenities:[],openingHours:{}}})));
+  async function assign(userId,name,locationId){
+    const role=await prisma.role.upsert({where:{name},create:{name},update:{}});
+    return prisma.userRole.create({data:{userId,roleId:role.id,locationId}});
+  }
+  const admin=await assign(user.id,'LOCATION_ADMIN',branches[0].id);
+  for(const {id,name} of branches){
+    const other=await prisma.user.create({data:{firstName:name,lastName:'User',email:crypto.randomUUID()+'@example.test',passwordHash:'unused'}});
+    await assign(other.id,'MEMBER',id);
+    await assign(other.id,'TRAINER',id);
+    await prisma.checkIn.create({data:{userId:other.id,locationId:id}});
+  }
+  await get('/admin/announcements');
+  assert.deepEqual((await get('/members')).members.map(m=>m.firstName),['East']);
+  assert.deepEqual((await get('/trainers')).trainers.map(m=>m.firstName),['East']);
+  assert.deepEqual((await get('/checkins')).checkIns.map(c=>c.locationId),[branches[0].id]);
+  for(const path of ['/reports','/reports/admin-stats','/admin/reports/admin-stats']){
+    const {stats}=await get(path);
+    assert.equal(stats.activeMembers,1);
+    assert.equal(stats.weeklyCheckIns,1);
+  }
+  await prisma.userRole.delete({where:{id:admin.id}});
+  await get('/members',403);
+  await assign(user.id,'TRAINER',branches[0].id);
+  await get('/trainer/clients');
+  await get('/trainer/sessions');
+});

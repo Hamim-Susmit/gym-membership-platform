@@ -35,3 +35,11 @@ export const authorizeLocationRole = (roles: string[], locationId: string) => {
     return next();
   };
 };
+
+// An empty list deliberately matches nothing for an unassigned branch admin.
+export function adminScope(req: Request) {
+  const roles = req.user?.roles ?? [];
+  if (roles.some(r => r.name === "SUPER_ADMIN")) return {};
+  const ids = roles.flatMap(r => r.name === "LOCATION_ADMIN" && r.locationId ? [r.locationId] : []);
+  return { locationId: { in: ids } };
+}

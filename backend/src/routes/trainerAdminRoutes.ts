@@ -1,3 +1,4 @@
+import { adminScope } from "../middleware/rbac.js";
 import { Router } from "express";
 import { prisma } from "../utils/prisma.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
@@ -18,7 +19,8 @@ trainerAdminRoutes.get(
     }
 
     const trainerUsers = await prisma.userRole.findMany({
-      where: { roleId: trainerRole.id },
+      where: { roleId: trainerRole.id, ...adminScope(_req) },
+      distinct: ["userId"],
       select: {
         user: {
           select: {

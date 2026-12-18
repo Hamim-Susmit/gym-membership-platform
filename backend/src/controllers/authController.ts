@@ -8,15 +8,7 @@ const registerSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
   firstName: z.string().min(1),
-  lastName: z.string().min(1),
-  roles: z
-    .array(
-      z.object({
-        name: z.enum(["MEMBER", "TRAINER", "LOCATION_ADMIN", "SUPER_ADMIN"]),
-        locationId: z.string().uuid().optional()
-      })
-    )
-    .optional()
+  lastName: z.string().min(1)
 });
 
 const loginSchema = z.object({
@@ -70,10 +62,7 @@ export const register = async (payload: unknown) => {
     }
   });
 
-  const rolesInput = data.roles?.length
-    ? data.roles
-    : [{ name: "MEMBER" as const }];
-
+  const rolesInput = [{ name: "MEMBER", locationId: null }];
   const assignedRoles = [] as { role: { name: string }; locationId: string | null }[];
 
   for (const roleInput of rolesInput) {

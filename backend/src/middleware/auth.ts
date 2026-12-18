@@ -1,3 +1,4 @@
+import { prisma } from "../utils/prisma.js";
 import type { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { env } from "../config/env.js";
@@ -12,7 +13,7 @@ export type AuthPayload = {
   roles: AuthRole[];
 };
 
-export const authenticate = (req: Request, res: Response, next: NextFunction) => {
+export const authenticate = async (req: Request, res: Response, next: NextFunction) => {
   const header = req.headers.authorization;
   if (!header) {
     return res.status(401).json({ message: "Missing Authorization header" });
@@ -23,11 +24,23 @@ export const authenticate = (req: Request, res: Response, next: NextFunction) =>
     return res.status(401).json({ message: "Invalid Authorization header" });
   }
 
+  let payload: AuthPayload;
   try {
-    const payload = jwt.verify(token, env.JWT_SECRET) as AuthPayload;
-    req.user = payload;
-    return next();
+    payload = jwt.verify(token, env.JWT_SECRET) as AuthPayload;
+    if (typeof payload.userId !== "string") return res.sendStatus(401);
   } catch {
     return res.status(401).json({ message: "Invalid or expired token" });
+  }
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: payload.userId },
+      select: { isActive: true, roles: { select: { locationId: true, role: { select: { name: true } } } } }
+    });
+    if (!user) return res.sendStatus(401);
+    if (!user.isActive) return res.sendStatus(403);
+    req.user = { userId: payload.userId, roles: user.roles.map(r => ({ name: r.role.name, locationId: r.locationId })) };
+    return next();
+  } catch (error) {
+    return next(error);
   }
 };

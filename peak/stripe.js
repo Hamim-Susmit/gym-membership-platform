@@ -62,7 +62,7 @@ function billing({
       }, 'peak-account-' + u.id + '-' + crypto.createHash('sha256').update(url + u.email).digest('hex'));(await run('INSERT INTO customers(uid,customer,status) VALUES(?,?,?) ON CONFLICT(uid) DO NOTHING', u.id, customer.id, 'pending'));
       account = await one('SELECT * FROM customers WHERE uid=?', u.id);
     }
-    const session = await request('checkout/sessions', {
+    const params = {
       mode: 'subscription',
       customer: account.customer,
       success_url: url,
@@ -74,7 +74,9 @@ function billing({
       'line_items[0][price_data][recurring][interval]': p.days === 30 ? 'month' : 'year',
       'subscription_data[metadata][peak_plan]': p.name,
       'subscription_data[metadata][peak_club]': (await preference(u.id)).club
-    }, 'peak-session-' + account.customer + '-' + Math.floor(Date.now() / 86400000));
+    };
+    const digest = crypto.createHash('sha256').update(JSON.stringify(params)).digest('hex');
+    const session = await request('checkout/sessions', params, 'peak-session-' + digest + '-' + Math.floor(Date.now() / 86400000));
     return {
       url: session.url
     };
@@ -96,8 +98,11 @@ function billing({
           (await run("UPDATE customers SET subscription=NULL,status='ended' WHERE uid=?", uid));(await notify(uid, 'Auto-renewal has ended. Your paid term remains available.'));
         }
       } else if (event.type === 'invoice.payment_failed') {
-        if (sub === account.subscription) await run("UPDATE customers SET status='past_due' WHERE uid=?",uid);
-        if (sub === account.subscription) await notify(uid, 'Payment failed. Update your billing details in the portal.');
+        if (sub === account.subscription && account.status !== 'past_due' &&
+            !(await one('SELECT receipt FROM invoices WHERE invoice=?', o.id))) {
+          await run("UPDATE customers SET status='past_due' WHERE uid=?",uid);
+          await notify(uid, 'Payment failed. Update your billing details in the portal.');
+        }
       } else {
         const plan = info?.metadata?.peak_plan;
         if (!plan || (await one('SELECT receipt FROM invoices WHERE invoice=?', o.id))) return {};

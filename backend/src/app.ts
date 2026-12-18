@@ -1,3 +1,9 @@
+import { adminRoutes, reportRoutes } from "./routes/adminRoutes.js";
+import { notificationRoutes } from "./routes/notificationRoutes.js";
+import { checkinRoutes } from "./routes/checkinRoutes.js";
+import { trainerRoutes } from "./routes/trainerRoutes.js";
+import { trainerAdminRoutes } from "./routes/trainerAdminRoutes.js";
+import { memberRoutes } from "./routes/memberRoutes.js";
 import { bookingRoutes } from "./routes/bookingRoutes.js";
 import { classRoutes } from "./routes/classRoutes.js";
 import express from "express";
@@ -51,4 +57,11 @@ app.use("/locations", locationRoutes);
 
 app.use("/classes", authenticate, classRoutes);
 app.use("/bookings", bookingRoutes);
+app.use("/members", memberRoutes);
+app.use("/trainers", trainerAdminRoutes);
+app.use("/trainer", trainerRoutes);
+app.use("/checkins", checkinRoutes);
+app.use("/notifications", notificationRoutes);
+app.use("/admin", adminRoutes);
+app.use("/reports", reportRoutes);
 app.use(errorHandler);

@@ -1,3 +1,4 @@
+import { adminScope } from "../middleware/rbac.js";
 import { Router } from "express";
 import { prisma } from "../utils/prisma.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
@@ -19,7 +20,7 @@ checkinRoutes.get(
     );
 
     const checkIns = await prisma.checkIn.findMany({
-      where: isAdmin ? undefined : { userId },
+      where: isAdmin ? adminScope(req) : { userId },
       select: {
         id: true,
         locationId: true,
