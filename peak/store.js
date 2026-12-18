@@ -161,7 +161,7 @@ async function open(file, demo = false, credentials = process.env) {
         inside: await occupancy(c.id)
       }))),
       guests: trainer ? [] : await all('SELECT * FROM guests WHERE ? IS NULL OR uid=? ORDER BY id DESC', uid, uid),
-      ...(member ? await wellness.state(u.id) : {}),
+      ...(member ? await wellness.state(u.id,site) : {}),
       logs: member ? await all('SELECT l.*,e.kcal,e.activity FROM logs l LEFT JOIN expenditure e ON l.id=e.logid WHERE l.uid=? ORDER BY l.created DESC', u.id) : [],
       billing: (await one('SELECT status FROM customers WHERE uid=?', u.id)) || null,
       checkout: !demo && !!(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET && process.env.APP_URL),
@@ -228,7 +228,7 @@ async function open(file, demo = false, credentials = process.env) {
     const location = await one('SELECT * FROM clubs WHERE id=?', site);
     if(wellness.actions.has(action)||action==='log'){
       allow(member);
-      return action==='log'?wellness.log(u.id,b):wellness.change(u.id,action,b);
+      return action==='log'?wellness.log(u.id,b):wellness.change(u.id,action,b,site);
     }
     switch (action) {
       case 'favorite': {

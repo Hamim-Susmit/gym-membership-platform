@@ -326,13 +326,17 @@ function devices(){
     panel('Connect a watch','<ol><li>Sync your watch with its companion app on your phone.</li><li>Allow that app to share steps and active energy with Apple Health or Android Health Connect.</li><li>In the Peak native app open Devices. Preview today or yesterday, then confirm the totals you want to save.</li></ol><p>The browser cannot read your phone’s health data. For other devices, copy the totals manually. Saving replaces the selected day. Only your member account can read this journal through Peak.</p>',btn('Enter totals','manualHealth','','dark'))+
     panel('Activity history',table('Day|Source|Steps|Active kcal|Saved',data.health.map(h=>[h.localday,esc(h.source),h.steps??'—',h.active??'—',stamp(h.updated)])),data.health.length?btn('Export CSV','csv','health')+btn('Erase imports','eraseHealth'):'')
 }
+function workoutCommunity(){
+  const feed=data.workoutFeed||[]
+  return panel('Club workout celebrations','<p>Only workouts you choose to share appear here. Members viewing this club can see your display name and share time, but not your workout title, effort, health data or duration. Posts disappear from the feed after 30 days.</p>'+feed.map(e=>'<article><div class="grow"><b>'+esc(e.name)+'</b><small>Completed a workout · '+stamp(e.created)+'</small></div>'+(e.logid!=null?btn('Unshare','unshareWorkout',e.logid):'')+'</article>').join('')+(feed.length?'':empty('No shared workouts yet.')))
+}
 function progress(){
   const recent=data.logs.filter(l=>l.created>data.now-604800000)
   const estimated=recent.filter(l=>l.kcal!==null)
   const observed=data.health.filter(h=>recentDays().includes(h.localday)&&h.active!==null)
   return stats([['Workouts',recent.length,'Rolling seven days'],['Minutes',amount(recent,'minutes'),'Logged duration'],['Estimated kcal',estimated.length?amount(estimated,'kcal'):'—',estimated.length+' workouts · gross'],['Active kcal',observed.length?amount(observed,'active'):'—',observed.length+' days · device or manual']])+
-    achievements()+measurements()+panel('Weekly target','<progress value="'+recent.length+'" max="'+data.preference.goal+'"></progress><p>'+recent.length+' of '+data.preference.goal+' sessions · Active calories and gross workout estimates overlap and are never added.</p>',btn('Edit goal','goal'))+
-    panel('Workout journal',table('Session|Date|Minutes|Effort|Gross kcal|',data.logs.map(l=>[esc(l.title),stamp(l.created),l.minutes,l.effort+'/10',l.kcal??'—',btn('Remove','removeLog',l.id)])),btn('CSV','csv','logs')+btn('+ Log workout','log','','dark'))
+    achievements()+workoutCommunity()+measurements()+panel('Weekly target','<progress value="'+recent.length+'" max="'+data.preference.goal+'"></progress><p>'+recent.length+' of '+data.preference.goal+' sessions · Active calories and gross workout estimates overlap and are never added.</p>',btn('Edit goal','goal'))+
+    panel('Workout journal',table('Session|Date|Minutes|Effort|Gross kcal|',data.logs.map(l=>[esc(l.title),stamp(l.created),l.minutes,l.effort+'/10',l.kcal??'—',(data.sharedWorkouts.some(s=>s.logid===l.id)?btn('Unshare','unshareWorkout',l.id):btn('Share completion','shareWorkout',l.id))+btn('Remove','removeLog',l.id)])),btn('CSV','csv','logs')+btn('+ Log workout','log','','dark'))
 }
 
 function overview() {
@@ -689,6 +693,9 @@ async function click(a, key) {
     case 'nextMove':
       if(++routine.index===routine.sequence.length)return logDialog(routine.name,Math.max(1,Math.round(durationMs()/60000)))
       return drawMove()
+    case 'shareWorkout':return show('Share workout completion?', '<p>Your display name and the share time will be visible to members viewing this club. Your workout title, measurements and other workout details stay private.</p>'+btn('Share completion','confirmShareWorkout',id))
+    case 'confirmShareWorkout':return change('shareWorkout',{id,consent:true})
+    case 'unshareWorkout':return change(a,{id})
     case 'removeLog':case 'removeEntry':
       if(confirm('Remove this entry from your journal?'))return change(a,{id})
       return

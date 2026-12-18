@@ -21,3 +21,25 @@ The phone requests read-only access to steps and activity summary on iOS, and st
 Build with Expo prebuild and a native development or release client. Expo Go lacks the native modules. Configure bundle identifiers, signing, HTTPS API origin and the HealthKit capability for your team. Android requires a compatible Health Connect installation. Verify store privacy disclosures and platform permissions before distribution. Test denied and partial permissions, a day with no readings, a watch and phone recording together, midnight boundaries, replacing an import, revocation and erasure on physical devices.
 
 [Apple HealthKit access](https://developer.apple.com/documentation/Xcode/configuring-healthkit-access) · [Apple Health sources](https://support.apple.com/en-us/108779) · [Android Health Connect](https://developer.android.com/health-and-fitness/health-connect/get-started)
+
+## Offline workout journal and club celebrations
+
+In the native Peak client, open Training while signed in. Save offline to keep a
+workout title, minutes, effort and original completion time in OS secure storage
+for this account and server (maximum five pending records). Body weight and
+health imports are never included. When connectivity returns, open Training
+and explicitly sync. If a request receives no response, retrying the same entry
+does not create a second journal record, even after the original was removed.
+The server accepts queued completion times up to 90 days old. Failed entries
+remain queued; the member can discard them. A cold offline start still requires
+a previously loaded session; signing in and fetching the club state require
+connectivity. Device-specific secure storage and physical-device behavior need
+release validation.
+
+On the browser's Progress page, share an individual workout completion only
+after confirming the audience. The selected club's member feed displays the
+member's display name and share time, not their title, effort, minutes or health
+data. Other members cannot see the private journal ID. No automatic publishing:
+the member can unshare from Progress, and removing the workout removes the post.
+A club feed displays up to 50 posts from the past 30 days. It does not implement
+a friends network, comments, public sharing, or push notification delivery.

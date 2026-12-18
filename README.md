@@ -170,3 +170,12 @@ The [Peak workflow](.github/workflows/check.yml) runs SQLite and PostgreSQL chec
 | Review implementation status and remaining work | [Feature audit](peak/ROADMAP.md) |
 
 The [staging workflow](.github/workflows/peak-release.yml) requires an explicit dispatch, successful checks and a configured deployment receiver. Live payments, provider delivery, wallet acceptance and physical watch imports require separate validation before release.
+
+## Consolidated legacy functionality
+
+Peak is the canonical fitness project, replacing the separate `new-gym` and
+`Fitness-Platform` Supabase prototypes. Their schemas and parallel auth stack
+are not runtime dependencies. The native Training screen supports a secure,
+account-scoped offline workout queue and idempotent synchronization; the browser
+Progress screen supports explicitly shared club workout completions. See
+[wellness scope and limitations](peak/WELLNESS.md#offline-workout-journal-and-club-celebrations).
