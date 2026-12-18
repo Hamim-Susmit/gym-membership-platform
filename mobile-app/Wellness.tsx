@@ -4,7 +4,7 @@ import {preview,day,permissions,Daily} from './activity'
 type Food=[number,string,number,number,number,number]
 type Meal={id:number,name:string,meal:string,localday:string,quantity:number,kcal:number,protein:number,carbs:number,fat:number}
 export type WellnessData={health:Daily[],meals:Meal[],exercises:string[][],activities:[string,number][],logs:{title:string,minutes:number,kcal:number|null,created:number}[]}
-type Props={data:WellnessData,tab:string,run:(action:string,body?:object)=>Promise<void>,api:(action:string,body:object)=>Promise<any>}
+type Props={data:WellnessData,tab:string,run:(action:string,body?:object)=>Promise<void>,api:(action:'foods',body:{q:string})=>Promise<{results:Food[]}>}
 function Action({title,press}:{title:string,press:()=>void}){
   return <Pressable accessibilityRole="button" onPress={press} style={s.button}><Text style={s.strong}>{title}</Text></Pressable>
 }
