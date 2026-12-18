@@ -11,3 +11,9 @@
 !enterprise.js
 !recovery.js
 !community.js
+!google.js
+!live.js
+!wallet.js
+!package.json
+!package-lock.json
+!openapi.js

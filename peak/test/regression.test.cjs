@@ -204,3 +204,38 @@ test('Relay fixtures cover opt-in, reminders, account recovery and private FAQ s
  assert.equal(requests.filter(r=>r.body?.includes('finish registering')).length,1)
  assert.equal(requests.at(-1).to,'unregistered@example.test')
 })
+test('Google code flow requires explicit linking, state, matching email and one-use completion',async t=>{
+ const cfg={OWNER_EMAIL:'owner@peak.test',OWNER_PASSWORD:'PeakDemo24!',GOOGLE_CLIENT_ID:'client',GOOGLE_CLIENT_SECRET:'fixture',APP_URL:'https://example.test'}
+ const db=await open(':memory:',false,cfg)
+ const original=global.fetch
+ t.after(()=>{global.fetch=original;return db.close()})
+ const key=await db.login(cfg.OWNER_EMAIL,cfg.OWNER_PASSWORD)
+ let address='different@example.test'
+ global.fetch=async(url,options)=>{
+   if(url.endsWith('/token')){
+     assert(options.body.get('code_verifier'))
+     assert.equal(options.body.get('redirect_uri'),'https://example.test/google/callback')
+     return {ok:true,json:async()=>({access_token:'fixture'})}
+   }
+   assert.equal(options.headers.Authorization,'Bearer fixture')
+   return {ok:true,json:async()=>({sub:'google-id',email:address,email_verified:true})}
+ }
+ const flow=async link=>{
+   const {url,id}=await db.google.start(key,{link,current:cfg.OWNER_PASSWORD})
+   const params=new URL(url).searchParams
+   assert.equal(params.get('code_challenge_method'),'S256')
+   await assert.rejects(db.google.callback(id,new URLSearchParams('code=test&state=wrong')))
+   params.set('code','test')
+   return db.google.callback(id,params)
+ }
+ await assert.rejects(flow(true))
+ address=cfg.OWNER_EMAIL
+ await assert.rejects(flow(false))
+ assert((await flow(true)).linked)
+ const {id}=await flow(false)
+ const user=await db.session(await db.google.finish(id))
+ assert.equal(user.email,address)
+ await assert.rejects(db.google.finish(id))
+ await db.change(user,'unlinkGoogle',{})
+ await assert.rejects(flow(false))
+})

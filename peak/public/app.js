@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s),
   app = $('#app'),
   modal = $('dialog');
-let data,
+let googleEnabled=false,data,
   page = 'Overview',
   demo = false,
   stream,
@@ -78,16 +78,18 @@ function toast(s) {
 }
 function login() {
   version++;
+  liveSocket?.close();liveSocket=null
   modal.close();
   data = null; journalDay='';matched=[];routine=null;
   page = 'Overview';branchFilter=0;reportRows=[];
-  app.innerHTML = '<main class="login"><div class="intro">' + brand + '<div><small>PEAK ATHLETIC CLUB</small><h1>Make every<br>rep count<span>.</span></h1></div><small>MEMBERSHIP & CLUB OPERATIONS</small></div><div class="signin"><h2>Welcome back</h2><p>Sign in to your club account.</p>'+btn('Explore clubs & free trial','discover','','link') + form('login', input('Email', 'email', 'email') + input('Password', 'password', 'password')+input('Authenticator code if enabled','otp','text','','optional'), 'Sign in →')+btn('Forgot password?','forgot') + (demo ? '<hr><small>LOCAL DEMO · CHOOSE A ROLE</small><div class="roles">' + ['Owner', 'Staff', 'Trainer', 'Member'].map(r => btn(r, 'demo', r)).join('') + '</div><p>Sample data only. Payments are simulated.</p>' : '') + '</div></main>';
+  app.innerHTML = '<main class="login"><div class="intro">' + brand + '<div><small>PEAK ATHLETIC CLUB</small><h1>Make every<br>rep count<span>.</span></h1></div><small>MEMBERSHIP & CLUB OPERATIONS</small></div><div class="signin"><h2>Welcome back</h2><p>Sign in to your club account.</p>'+btn('Explore clubs & free trial','discover','','link') + form('login', input('Email', 'email', 'email') + input('Password', 'password', 'password')+input('Authenticator code if enabled','otp','text','','optional'), 'Sign in →')+btn('Forgot password?','forgot')+(googleEnabled?btn('Continue with Google','googleLogin'):'') + (demo ? '<hr><small>LOCAL DEMO · CHOOSE A ROLE</small><div class="roles">' + ['Owner', 'Staff', 'Trainer', 'Member'].map(r => btn(r, 'demo', r)).join('') + '</div><p>Sample data only. Payments are simulated.</p>' : '') + '</div></main>';
 }
 async function refresh() {
   const v = ++version;
   const next = await api('state');
   if (v !== version) return;
   data = next;
+  connectLive()
   render();
 }
 function render() {
@@ -420,7 +422,8 @@ function inquiry(club,topic='Contact',text=''){
 }
 function communityAccount(){
   const p=data.outreach||{}
-  const factor=panel('Authenticator app',data.twoFactor?
+  const google=googleEnabled?panel('Google sign-in',data.googleLinked?btn('Disconnect & sign out','unlinkGoogle'):form('googleStart','<input type="hidden" name="link" value="yes">'+input('Club password','current','password')+(data.twoFactor?input('One-time code','otp'):''),'Link matching Google account')):''
+  const factor=google+panel('Authenticator app',data.twoFactor?
     form('disableFactor',input('Current password','current','password')+input('One-time code','otp'),'Disable & sign out'):
     form('setupFactor',input('Confirm password','current','password'),'Set up two-step login'))
   if(role()==='Trainer')return factor+panel('Public coach profile',form('biography',input('Specialty','specialty','text',data.bio?.specialty)+input('About you','bio','text',data.bio?.bio),'Publish profile'))
@@ -477,6 +480,7 @@ async function change(action, body = {}) {
   try {
     const r = await api(action, body);
     modal.close();
+    if(action==='googleStart'){location.assign(r.url);return}
     if(action==='setupFactor')return show('Add this key to your authenticator','<p>Use a time-based, six-digit account with a 30-second period. Save this key securely before continuing.</p><code>'+esc(r.secret)+'</code>'+form('confirmFactor',input('One-time code','otp'),'Enable & sign out'))
     if(action==='ask'){
       $('#answer').innerHTML='<p>'+esc(r.answer)+'</p><small>'+(r.generated?'AI summary · ':'')+esc(r.sources.join(' · '))+'</small>'
@@ -485,7 +489,7 @@ async function change(action, body = {}) {
     if(action==='recover')return show('Reset password','<p>'+esc(r.message)+'</p>'+form('reset',input('Recovery code','proof')+input('New password','password','password')+input('Authenticator code if enabled','otp','text','','optional'),'Reset password'))
     if(action==='inquire'){toast(r.message);return}
     if(['register','reset'].includes(action)){login();toast(r.message);return}
-    if (['logout','password','confirmFactor','disableFactor'].includes(action)) {
+    if (['logout','unlinkGoogle','password','confirmFactor','disableFactor'].includes(action)) {
       login();
       return;
     }
@@ -575,7 +579,7 @@ async function pass() {
   const r = await api('pass', {}),
     n = r.modules.length + 8;
   const path = r.modules.map((row, y) => row.map((on, x) => on ? 'M' + (x + 4) + ' ' + (y + 4) + 'h1v1h-1z' : '').join('')).join('');
-  show('Member pass', '<svg class="qr" viewBox="0 0 ' + n + ' ' + n + '" shape-rendering="crispEdges"><path d="' + path + '"/></svg><code>' + r.code + '</code><p id="ttl">Single use · 120 seconds</p>' + btn('New pass', 'pass'));
+  show('Member pass', '<svg class="qr" viewBox="0 0 ' + n + ' ' + n + '" shape-rendering="crispEdges"><path d="' + path + '"/></svg><code>' + r.code + '</code><p id="ttl">Single use · 120 seconds</p>' + btn('New pass', 'pass')+(data.wallet.google?btn('Save to Google Wallet','wallet','google'):'')+(data.wallet.apple?btn('Add to Apple Wallet','wallet','apple'):''));
   timer = setInterval(() => {
     const left = Math.ceil((r.expires - Date.now()) / 1000);
     $('#ttl').textContent = left > 0 ? 'Single use · ' + left + ' seconds' : 'Expired · request a new pass';
@@ -617,6 +621,7 @@ async function click(a, key) {
     case 'filterBranch':branchFilter=id;render();return
     case 'excel':return workbook()
     case 'discover':return discover()
+    case 'googleLogin':return change('googleStart')
     case 'forgot':return show('Account recovery',form('recover',input('Account email','email','email'),'Request a code'))
     case 'contact':return inquiry(id)
     case 'reminder':return inquiry(id,'Trial reminder')
@@ -697,6 +702,14 @@ async function click(a, key) {
       return roster(id);
     case 'scan':
       return scan();
+    case 'wallet':{
+      const result=await api('wallet',{provider:key})
+      if(result.url)return location.assign(result.url)
+      const a=document.createElement('a')
+      a.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(result.pkpass),c=>c.charCodeAt(0))],{type:'application/vnd.apple.pkpass'}))
+      a.download='Peak.pkpass';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+      return
+    }
     case 'pass':
       return pass();
     case 'csv':
@@ -881,9 +894,30 @@ function workbook(){
   link.download='peak-executive.xml';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000)
 }
 
+let liveSocket,liveEnabled=false
+function connectLive(){
+  if(!liveEnabled||liveSocket||!data)return
+  const ws=liveSocket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+basePath+'/live')
+  ws.onmessage=()=>{
+    if(!busy&&!modal.open&&!document.hidden&&['Overview','Visits','Classes','Clubs','Equipment'].includes(page))refresh().catch(fail)
+  }
+  ws.onclose=()=>{if(liveSocket===ws){liveSocket=null;setTimeout(connectLive,15000)}}
+}
 const basePath=location.pathname.startsWith('/peak')?'/peak':'';
 fetch(basePath+'/health').then(r => r.json()).then(r => {
   demo = r.demo;
+  liveEnabled=!!r.live
+  googleEnabled=!!r.google
+  if(googleEnabled&&['#google','#linked','#google-error'].includes(location.hash)){
+    const outcome=location.hash
+    history.replaceState(null,'',location.pathname)
+    if(outcome==='#google'){
+      login()
+      return show('Complete Google sign-in',form('googleFinish',input('Authenticator code if enabled','otp','text','','optional'),'Continue'))
+    }
+    if(outcome==='#google-error'){login();return toast('Google sign-in failed. Link a matching account in Account first.')}
+    toast('Google account connected.')
+  }
   if(location.pathname.endsWith('/discover'))return discover()
   return refresh();
 }).catch(e => {

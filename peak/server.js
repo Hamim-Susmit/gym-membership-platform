@@ -53,7 +53,14 @@ function start({
     '/app.js': ['app.js', 'text/javascript'],
     '/style.css': ['style.css', 'text/css']
   };
+  const metrics={requests:0,errors:0,totalMs:0}
   const server = http.createServer(async (req, res) => {
+    const started=performance.now()
+    res.on('finish',()=>{
+      metrics.requests++
+      if(res.statusCode>=500)metrics.errors++
+      metrics.totalMs+=performance.now()-started
+    })
     if(process.env.PEAK_LOG==='1'){
       const at=Date.now()
       res.on('finish',()=>console.log(JSON.stringify({at,method:req.method,status:res.statusCode,ms:Date.now()-at})))
@@ -78,7 +85,26 @@ function start({
         if(++traffic.get(peer).count>600)return send({error:'Request limit reached.'},429)
       }
       const store=await ready
-      if(req.url==='/api/catalog'&&req.method==='GET')return send({...await store.catalog(),registration:demo||process.env.PUBLIC_TRIALS==='1'})
+      if(req.url==='/openapi.json'&&req.method==='GET')return send(require('./openapi'))
+      const tenant=tenants?hostname:'*'
+      if(req.url==='/metrics'&&process.env.METRICS_TOKEN&&req.headers.authorization==='Bearer '+process.env.METRICS_TOKEN){
+        res.writeHead(200,{'Content-Type':'text/plain; version=0.0.4'})
+        return res.end('peak_requests_total '+metrics.requests+'\npeak_errors_total '+metrics.errors+'\npeak_request_seconds_total '+metrics.totalMs/1000+'\n')
+      }
+      const browserId=req.headers.cookie?.match(/(?:^|; )__Host-peakflow=([\w-]{43})/)?.[1]
+      const flowCookie=id=>'__Host-peakflow='+id+'; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age='+(id?300:0)
+      if(req.method==='GET'&&req.url.startsWith('/google/callback?')){
+        const home=process.env.PEAK_PREFIX==='/peak'?'/peak':'/'
+        res.setHeader('Referrer-Policy','no-referrer')
+        try{
+          const result=await store.google.callback(browserId,new URL(req.url,'https://localhost').searchParams)
+          res.writeHead(303,{'Set-Cookie':flowCookie(result.id||''),Location:home+(result.linked?'#linked':'#google')})
+        }catch{
+          res.writeHead(303,{'Set-Cookie':flowCookie(''),Location:home+'#google-error'})
+        }
+        return res.end()
+      }
+      if(req.url==='/api/catalog'&&req.method==='GET')return send({...await live.catalog(tenant,store),registration:demo||process.env.PUBLIC_TRIALS==='1'})
       const path = req.url;
       if (req.method === 'GET' && Object.hasOwn(files, path)) {
         const [name, type] = files[path];
@@ -87,7 +113,7 @@ function start({
         return res.end(name==='index.html' && process.env.PEAK_PREFIX==='/peak'?file.toString().replaceAll('="/','="/peak/'):file);
       }
       if (path === '/health') return send({
-        ok: true,
+        ok: true,...(process.env.PEAK_LIVE==='1'?{live:true}:{}),...(store.google.enabled?{google:true}:{}),
         demo
       });
       const key = req.headers.authorization?.match(/^Bearer ([0-9a-f]{48})$/)?.[1] || req.headers.cookie?.match(/(?:^|; )peak=([0-9a-f]{48})/)?.[1] || '';
@@ -116,9 +142,9 @@ function start({
       }, 400);
       const action = path.slice(5);
       function cookie(value) {
-        res.setHeader('Set-Cookie', 'peak=' + value + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + (value ? 28800 : 0) + (process.env.SECURE_COOKIE === '1' ? '; Secure' : ''));
+        res.setHeader('Set-Cookie', 'peak=' + value + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + (value ? 28800 : 0) + (process.env.SECURE_COOKIE === '1'||store.google.enabled ? '; Secure' : ''));
       }
-      if (['login','register','inquire','ask','recover','reset'].includes(action)) {
+      if (['login','register','inquire','ask','recover','reset','googleStart','googleFinish'].includes(action)) {
         const ip = peer+':'+action;
         const recent = (attempts.get(ip) || []).filter(t => Date.now() - t < 60000);
         if (recent.length >= 10) return send({
@@ -128,6 +154,17 @@ function start({
         if(action==='register'){
           if(!demo&&process.env.PUBLIC_TRIALS!=='1')return send({error:'Contact the front desk to start a trial.'},403)
           return send(await store.register(body))
+        }
+        if(action==='googleStart'){
+          const flow=await store.google.start(key,body)
+          res.setHeader('Set-Cookie',flowCookie(flow.id))
+          return send({url:flow.url})
+        }
+        if(action==='googleFinish'){
+          const next=await store.google.finish(browserId,body.otp)
+          await store.logout(key)
+          cookie(next)
+          return send({})
         }
         if(action!=='login')return send(await store.publicAction(action,body))
         const next = await store.login(body.email, body.password, body.otp);
@@ -143,7 +180,9 @@ function start({
         return send({});
       }
       if (action === 'checkout' || action === 'portal') return send(await store.redirect(await store.session(key), action, body));
+      if(action==='wallet')return send(store.card(await store.session(key),body.provider))
       const result = await store.change(await store.session(key), action, body);
+      if(['use','returnMachine','machine','report','repair','enter','exit','schedule','cancelClass','book','leave','attendance','club','job','removeJob','biography','publishReview','plan'].includes(action))live.invalidate(tenant)
       if (action === 'password') cookie('');
       send(result);
     } catch (e) {
@@ -153,6 +192,7 @@ function start({
       }, e.status || 500);
     }
   });
+  const live=require('./live')(server,registry,tenants)
   server.on('close', () => {clearInterval(reminders);clearInterval(cleanup);clearInterval(backups);for(const ready of registry.values())ready.then(s=>s.close())});
   return server.listen(port, host);
 }

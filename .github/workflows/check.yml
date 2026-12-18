@@ -13,12 +13,20 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
+      - run: node --test test/services.cjs
+        env:
+          REDIS_URL: redis://127.0.0.1:6379
       - run: node test/load.js
       - uses: actions/setup-python@v5
         with:
@@ -31,6 +39,12 @@ jobs:
           trap 'kill "$pid"' EXIT
           curl --retry 10 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:3000/health
           python test/browser.py
+          kill "$pid"
+          wait "$pid" || true
+          DB_FILE=:memory: node server.js &
+          pid=$!
+          curl --retry 10 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:3000/health
+          python test/extended.py
   postgres:
     runs-on: ubuntu-latest
     services:

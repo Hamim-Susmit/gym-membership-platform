@@ -113,6 +113,10 @@ function community({one,all,run,update,atomic,check,number,field,email,hash,dige
   async function act(u,club,a,b){
     const owner=u.role==='Owner'
     switch(a){
+      case 'unlinkGoogle':
+        await run('DELETE FROM google_links WHERE uid=?',u.id)
+        await run('DELETE FROM sessions WHERE uid=?',u.id)
+        break
       case 'setupFactor':case 'disableFactor':{
         const old=(await one('SELECT hash FROM users WHERE id=?',u.id)).hash
         check(hash(field(b.current,128),old.split(':')[0])===old,'Incorrect password.')

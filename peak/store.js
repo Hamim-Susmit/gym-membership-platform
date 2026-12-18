@@ -112,9 +112,12 @@ async function open(file, demo = false, credentials = process.env) {
     const test = hash(field(password, 128), u?.hash.split(':')[0] || 'missing');
     check(u && timingSafeEqual(Buffer.from(test), Buffer.from(u.hash)), 'Invalid email or password.', 401);
     await community.verify(u.id,code);
+    return issue(u.id);
+  }
+  async function issue(uid){
     const key = token();
     await run('DELETE FROM sessions WHERE expires<=?', Date.now());
-    await run('INSERT INTO sessions VALUES(?,?,?)', digest(key), u.id, Date.now() + 8 * 3600000);
+    await run('INSERT INTO sessions VALUES(?,?,?)', digest(key), uid, Date.now() + 8 * 3600000);
     return key;
   }
   async function session(key) {
@@ -122,12 +125,14 @@ async function open(file, demo = false, credentials = process.env) {
     check(s, 'Please sign in.', 401);
     return await user(s.uid);
   }
+  const wallet=require('./wallet')(credentials,demo)
+  const google=require('./google')({config:credentials,demo,one,run,check,verify:community.verify,issue,session,hash,field})
   const wellness=require('./wellness')({one,all,run,update,check,number,field});
   const enterprise=require('./enterprise')({one,all,run,atomic,update,add,notify,field,number,check,token})
   async function snapshot(u) {
     const bound=await enterprise.scope(u.id)
     const site=bound||(await preference(u.id)).club
-    const extra={...await enterprise.state(u,site),...await community.state(u,site)}
+    const extra={wallet:wallet.options,googleLinked:google.enabled&&!!await one("SELECT uid FROM google_links WHERE uid=?",u.id),...await enterprise.state(u,site),...await community.state(u,site)}
     if(bound) return {
       ...extra,shifts:extra.shifts.filter(s=>s.club===bound),me:u,bound,visits:[],classes:[],workouts:[],bookings:[],counts:[],now:Date.now(),preference:{club:bound},
       clubs:[{...await one('SELECT * FROM clubs WHERE id=?',bound),inside:await occupancy(bound)}],
@@ -216,7 +221,7 @@ async function open(file, demo = false, credentials = process.env) {
     let result = {},
       ref = u.id;
     const bound=await enterprise.scope(u.id)
-    if(bound)allow(['setupFactor','confirmFactor','disableFactor','closeLead','stock','ticket','resolve','returnMachine','repair','report','password','profile','read'].includes(action))
+    if(bound)allow(['unlinkGoogle','setupFactor','confirmFactor','disableFactor','closeLead','stock','ticket','resolve','returnMachine','repair','report','password','profile','read'].includes(action))
     const site = bound||(await preference(u.id)).club;
     const handled=await community.act(u,site,action,b)||await enterprise.act(u,site,action,b)
     if(handled)return handled
@@ -591,7 +596,11 @@ async function open(file, demo = false, credentials = process.env) {
       await community.campaigns(now)
       return count
     },
-    login,
+    google,login,
+    card:(u,provider)=>{
+      check(u.role==='Member'&&active(u,Date.now()),'Active membership required.',403)
+      return wallet.card(u,provider)
+    },
     session,
     snapshot,
     logout: async key => await run('DELETE FROM sessions WHERE token=?', digest(key)),
