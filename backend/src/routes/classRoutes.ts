@@ -8,7 +8,7 @@ classRoutes.get(
   "/",
   asyncHandler(async (req, res) => {
     const { locationId, date } = req.query;
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = { isCancelled: false, startTime: {gt:new Date()} };
 
     if (locationId && typeof locationId === "string") {
       where.locationId = locationId;
@@ -17,7 +17,8 @@ classRoutes.get(
     if (date && typeof date === "string") {
       const start = new Date(`${date}T00:00:00`);
       const end = new Date(`${date}T23:59:59`);
-      where.startTime = { gte: start, lte: end };
+      if (!Number.isFinite(start.getTime())) return res.status(400).json({message:"Invalid date"});
+      where.startTime = { gte: start, gt: new Date(), lte: end };
     }
 
     const classes = await prisma.class.findMany({

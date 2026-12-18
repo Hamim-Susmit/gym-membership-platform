@@ -33,6 +33,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
           npx prisma db push
+          node --test tests/booking.mjs
           node dist/index.js &
           trap 'kill $!' EXIT
           curl --fail --retry 12 --retry-connrefused --retry-delay 1 "$SMOKE_API_URL/health/ready"

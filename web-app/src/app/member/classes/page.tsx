@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useReservation } from "@/hooks/useReservation";
 import { Card } from "@/components/Card";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/Button";
@@ -14,9 +15,12 @@ export default function MemberClassesPage() {
   const [date, setDate] = useState("");
   const classesQuery = useClasses(locationId, date);
 
+  const reservation = useReservation(false);
   return (
     <DashboardLayout>
       <AuthGuard>
+        {reservation.isError && <p role="alert">{reservation.error.message}</p>}
+        {reservation.isSuccess && <p role="status">Class reserved. View My bookings to manage it.</p>}
         <PageHeader title="Class schedule" subtitle="Filter by location, date, or trainer." />
         <Card>
           <div className="grid gap-4 md:grid-cols-2">
@@ -49,7 +53,7 @@ export default function MemberClassesPage() {
                     <p className="text-sm font-semibold text-slate">{classItem.name}</p>
                     <p className="text-xs text-slate/60">{formatDateTime(classItem.startTime)}</p>
                   </div>
-                  <Button variant="secondary">Reserve</Button>
+                  <Button variant="secondary" disabled={reservation.isPending} onClick={() => reservation.mutate(classItem.id)}>Reserve</Button>
                 </div>
               ))
             ) : (

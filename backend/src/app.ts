@@ -1,3 +1,5 @@
+import { bookingRoutes } from "./routes/bookingRoutes.js";
+import { classRoutes } from "./routes/classRoutes.js";
 import express from "express";
 import cors from "cors";
 import morgan from "morgan";
@@ -19,8 +21,13 @@ app.get("/health", (_req, res) => {
   res.status(200).json({ status: "ok" });
 });
 
-app.get("/health/ready", (_req, res) => {
-  res.status(200).json({ status: "ready" });
+app.get("/health/ready", async (_req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.status(200).json({ status: "ready" });
+  } catch {
+    res.status(503).json({ status: "not ready" });
+  }
 });
 
 app.use("/auth", authRoutes);
@@ -42,4 +49,6 @@ app.get(
 app.use("/users", userRoutes);
 app.use("/locations", locationRoutes);
 
+app.use("/classes", authenticate, classRoutes);
+app.use("/bookings", bookingRoutes);
 app.use(errorHandler);
