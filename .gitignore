@@ -18,3 +18,14 @@ build/
 # Per-project build outputs
 web-app/.next/
 mobile-app/.expo/
+
+# Development environments and local data
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.sqlite*
+*.db
+coverage/
+*.log
+!**/.env.example
