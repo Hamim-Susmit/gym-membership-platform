@@ -1,15 +1,9 @@
 const {
-  DatabaseSync
-} = require('node:sqlite');
-const {
   randomBytes,
   scryptSync,
   timingSafeEqual,
   createHash
 } = require('node:crypto');
-const {
-  readFileSync
-} = require('node:fs');
 const QR = require('./vendor/QRCode');
 const day = 86400000;
 const token = () => randomBytes(24).toString('hex');

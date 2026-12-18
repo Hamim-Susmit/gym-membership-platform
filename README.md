@@ -3,7 +3,6 @@
 A full-stack gym platform with independent organization databases, branch permissions, public trial onboarding, QR entry, billing, coaching, nutrition, phone-mediated activity imports and executive reporting. Run the club locally with Node.js 24. No database service or external account is needed for the demo.
 
 ```sh
-cd peak
 npm start
 ```
 
@@ -32,5 +31,7 @@ Explore [public onboarding](http://127.0.0.1:3000/discover) locally. See [the op
 Peak keeps its own member records and sessions. Enabling it does not migrate existing customers or overwrite the older applications. Production billing and native distribution require separate provider configuration.
 
 ## Test coverage
+
+Run `npm test` from the repository root. See [local setup](docs/local-setup.md) for optional services and [architecture](docs/architecture.md) for application boundaries.
 
 The Peak workflow runs integration tests against SQLite and PostgreSQL, exercises all four web roles in Chromium, checks Next.js routing, type-checks the new native screen and exports iOS and Android JavaScript bundles. The Stripe fixture uses a simulated provider and signed test events.

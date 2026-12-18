@@ -1,6 +1,6 @@
 # Operating Peak
 
-This release runs on the feature branch. It is a portfolio implementation. Use synthetic records and test billing credentials only.
+This is a portfolio implementation. Use synthetic records and test billing credentials only.
 
 ## Walkthrough
 

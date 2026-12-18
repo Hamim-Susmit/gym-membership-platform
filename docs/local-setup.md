@@ -1,26 +1,21 @@
-# Local Supabase + Prisma (developer)
+# Run the platform locally
 
-Follow these steps to run the backend against a Supabase Postgres DB locally:
+Install Node.js 24. From the repository root, run `npm start` and open [Peak](http://127.0.0.1:3000). The local demo uses SQLite and synthetic data. No services or account credentials are required. See [Peak setup](../peak/README.md) for private mode and PostgreSQL.
 
-1. Create or obtain a Supabase Postgres connection string (keep it secret).
-2. Copy the example env: `cp backend/.env.example backend/.env` and set `DATABASE_URL` and other values (do not commit `.env`).
-3. Generate Prisma client: `make generate` (or `cd backend && npx prisma generate`).
-4. Run migrations: `make migrate` (or `cd backend && npx prisma migrate dev`).
-5. Start backend: `make start-backend` (or `cd backend && npm run start`).
-6. Start the web app (in another shell): `make start-web` (or `cd web-app && npm run dev`).
+| Command | Purpose |
+| --- | --- |
+| `npm test` | Run the Peak integration suite against isolated databases |
+| `npm run test:load` | Exercise authenticated reads on a disposable loopback server |
+| `npm run test:analytics` | Run the Python tests after installing the [analytics requirements](../peak/analytics/README.md) |
+| `npm run smoke` | Register a test account on the Express API, sign in and check its identity |
 
-Notes:
-- Always back up your DB before running migrations on production or shared environments.
-- Use `SMOKE_API_URL` or `NEXT_PUBLIC_API_URL` to point the frontend to a running backend.
-- A simple smoke test is provided at `scripts/smoke-test.js` (`make smoke-test`).
-- There is a manual GitHub Action `e2e-smoke-test` (workflow_dispatch) that can be run with `SMOKE_API_URL` set as a secret.
+## Optional Express and Next.js development
 
-**Automated CI smoke test**
+Use separate databases for Express and Peak. Express has independent accounts and sessions.
 
-An automated CI workflow is available and will run the smoke test on pushes to `main` and `dev` only when the `SMOKE_API_URL` repository secret is set. This ensures tests run against an approved test endpoint (do not set this to a production URL).
+1. Run `make backend-setup` to install the locked dependencies and create a local environment file if missing. Set DATABASE_URL to a disposable development PostgreSQL database. Generate independent JWT_SECRET and JWT_REFRESH_SECRET values with `openssl rand -hex 32` twice.
+2. Run `make generate` and `make migrate` to generate Prisma Client and apply checked-in migrations.
+3. Run `make start-backend` to build and start Express on port 4000. In a second terminal, run `npm run smoke`. This creates an account, so use a test database.
+4. Stop Peak on port 3000 before starting Next.js with `npm --prefix web-app ci` and `make start-web`. For the combined gateway, follow the [integration guide](../peak/README.md).
 
-To enable automated smoke tests:
-
-1. Add the repository secret `SMOKE_API_URL` with the URL of your test backend (e.g. `https://test-api.example.com`).
-2. The CI job `ci-smoke-test` will run automatically on `push` to `main`/`dev` and is also triggerable manually via the Actions UI.
-
+GitHub Actions runs the authentication check against a temporary PostgreSQL instance. An optional external smoke check uses SMOKE_API_URL on main pushes or manual runs. Configure it only for a test environment.
