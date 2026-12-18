@@ -1,22 +1,28 @@
-# Developer helper shortcuts
+.PHONY: start test backend-setup generate migrate start-backend start-web smoke-test
 
-.PHONY: backend-setup generate migrate start-backend start-web smoke-test
+start:
+	npm start
+
+test:
+	npm test
 
 backend-setup:
-	@echo "Copy backend/.env.example to backend/.env and edit values (DATABASE_URL, JWT secrets)."
-	@if [ -f backend/.env.example ]; then cp backend/.env.example backend/.env && echo "Created backend/.env"; else echo "No backend/.env.example found"; fi
+	@test -e backend/.env || cp backend/.env.example backend/.env
+	@echo "Set DATABASE_URL and both JWT secrets in backend/.env."
+	npm --prefix backend ci
 
 generate:
-	cd backend && npx prisma generate
+	npm --prefix backend run prisma:generate
 
 migrate:
-	cd backend && npx prisma migrate dev --name init
+	cd backend && npx --no-install prisma migrate deploy
 
 start-backend:
-	cd backend && npm run start
+	npm --prefix backend run build
+	npm --prefix backend start
 
 start-web:
-	cd web-app && npm run dev
+	npm --prefix web-app run dev
 
 smoke-test:
-	@node ./scripts/smoke-test.js
+	npm run smoke

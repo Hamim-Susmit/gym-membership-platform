@@ -1,0 +1,12 @@
+*
+!server.js
+!store.js
+!schema.sql
+!public/
+!vendor/
+!stripe.js
+!database.js
+!wellness.js
+!foods.json
+!enterprise.js
+!recovery.js

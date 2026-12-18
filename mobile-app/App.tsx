@@ -1,3 +1,4 @@
+import Peak from './Peak';
 import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StatusBar } from "expo-status-bar";
@@ -14,6 +15,7 @@ const queryClient = new QueryClient({
 });
 
 export default function App() {
+  if(process.env.EXPO_PUBLIC_PEAK_URL) return <Peak />;
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
@@ -23,3 +25,4 @@ export default function App() {
     </QueryClientProvider>
   );
 }
+
