@@ -444,7 +444,22 @@ function communityDesk(d){
     form('video',select('Exercise','title',['Chair stand','Wall push-up','Supported calf raise','Glute bridge','Supported side raise','Bird dog','Mini squat','Supported hip extension'].map(t=>[t,t]))+input('Approved HTTPS video URL · clear to remove','url','url','','optional'),'Update video'))
 }
 function demonstration(title){
+  const nhs='https://www.nhs.uk/live-well/exercise/strength-and-flex-exercise-plan-how-to-videos/'
+  const resources={
+    'Chair stand':[nhs,'NHS · Sit to stand'],
+    'Wall push-up':[nhs,'NHS · Standing press-up'],
+    'Supported calf raise':[nhs,'NHS · Sit to stand with calf raise (variation)'],
+    'Glute bridge':['https://www.ouh.nhs.uk/oxparc/information/videos/bridging/','Oxford University Hospitals · Bridging'],
+    'Supported side raise':['https://www.southtees.nhs.uk/resources/hip-abduction-in-standing/','South Tees · Standing hip abduction'],
+    'Bird dog':['https://www.hingehealth.com/resources/articles/bird-dog/','Hinge Health · Bird dog'],
+    'Mini squat':[nhs,'NHS · Squat (variation)'],
+    'Supported hip extension':['https://www.southtees.nhs.uk/resources/hip-extension-in-standing/','South Tees · Standing hip extension']
+  }
   const clip=data.videos.find(x=>x.title===title)
+  if(!clip&&resources[title]){
+    const [url,label]=resources[title]
+    return '<p><a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">Demonstration · '+esc(label)+' ↗</a></p>'
+  }
   return clip?'<p><a target="_blank" rel="noopener noreferrer" href="'+esc(clip.url)+'">Watch demonstration ↗</a></p>':''
 }
 
@@ -477,6 +492,7 @@ function fail(e) {
 async function change(action, body = {}) {
   if (busy) return;
   busy = true;
+  app.setAttribute?.('aria-busy','true')
   try {
     const r = await api(action, body);
     modal.close();
@@ -503,6 +519,7 @@ async function change(action, body = {}) {
     }[action] || 'Saved');
   } finally {
     busy = false;
+    app.removeAttribute?.('aria-busy')
   }
 }
 document.addEventListener('submit', e => {
@@ -688,9 +705,9 @@ async function click(a, key) {
       return modal.close();
     case 'nav':
       page = key;
-      render();
+      await refresh();
       window.scrollTo(0, 0);
-      return refresh();
+      return;
     case 'demo':
       return change('login', {
         email: key.toLowerCase() + '@peak.test',
@@ -824,6 +841,11 @@ function executive(){
     const p=d.plans.find(p=>p.name===m.plan)
     return sum+(p?p.cents*(p.days===365?1/12:p.days===30?1:365/(12*p.days)):0)
   },0)
+  const outstanding=d.outstanding.filter(local)
+  const balance=money(amount(outstanding.filter(x=>x.cents!==null),'cents'))
+  const receipts=paid.filter(local)
+  const payerCount=new Set(receipts.map(x=>x.uid)).size
+  const lifetime=payerCount?money(amount(receipts,'cents')/payerCount):'—'
   function summary(from,to){
     const rows=paid.filter(x=>local(x)&&x.paid>=from&&x.paid<to)
     const costs=d.expenses.filter(x=>local(x)&&x.created>=from&&x.created<to)
@@ -856,6 +878,7 @@ function executive(){
       ['Paid retention',pct(retained,opening.length)],['Paid churn',pct(opening.length-retained,opening.length)],
       ['On-time renewal',pct(renewed,due.length)],
       ['Net receipts',money(gross)],['Recorded costs',money(cost)],['Cash margin',pct(gross-cost,gross)],
+      ['Revenue per covered member',opening.length+closing.length?money(2*gross/(opening.length+closing.length)):'—'],
       ['Revenue per payer',people?money(gross/people):'—'],['First-time payers',acquired],
       ['Acquisition cost per new payer',acquired?money(amount(costs.filter(x=>/^marketing:/i.test(x.description)),'cents')/acquired):'—'],
       ['Repeat sale share',pct(rows.length-acquired,rows.length)],['Visits',visits.length],
@@ -882,10 +905,11 @@ function executive(){
   reportRows=[['Location',branchFilter?d.clubs.find(c=>c.id===branchFilter).name:'All'],['Through',new Date(end).toISOString()],['MRR',money(mrr)],['ARR',money(12*mrr)],['Metric',period+' days','Prior '+period+' days'],...rows,['Receipt','Date','Club','Member','Plan','Amount'],...current.map(x=>[x.id,date(x.paid),d.clubs.find(c=>c.id===x.club)?.name,d.members.find(m=>m.id===x.uid)?.name,x.plan,x.cents/100])]
   return '<div class="filters">'+[[0,'All clubs'],...d.clubs.map(c=>[c.id,esc(c.name)])].map(([id,n])=>btn(n,'filterBranch',id,id===branchFilter?'dark':'')).join('')+'</div><div class="filters">'+[7,30,90].map(n=>btn(n+' days','range',n,n===period?'dark':'')).join('')+btn('Print / PDF','print')+btn('Excel XML','excel')+'</div>'+
     stats([['Monthly recurring',money(mrr),subs.length+' active subscriptions'],['Annual run rate',money(mrr*12),'12 × MRR'],['Active payers',active.length,'Latest payment location'],['Payment issues',d.customers.filter(c=>c.status==='past_due'&&(!branchFilter||latest.has(c.uid)&&local(latest.get(c.uid)))).length,'Past-due accounts']])+
+    stats([['Reported outstanding',balance,outstanding.length+' failed invoices · '+outstanding.filter(x=>x.cents===null).length+' unknown amounts'],['Lifetime receipts per payer',lifetime,'Observed history · '+payerCount+' payers']])+
     panel('Period comparison',table('Metric|Last '+period+' days|Previous '+period+' days',rows))+
     panel('Visit retention by first purchase','<p>Share returning anywhere in successive 30-day windows after purchase. Only completed windows count. Cohort months use UTC.</p>'+table('Cohort|Payers|30–59d|60–89d|90–119d|120–149d|150–179d|180–209d',heat))+
     panel('Receipt detail',table('Receipt|Date|Club|Member|Plan|Amount',details))+
-    panel('Definitions','<p>Paid retention tracks coverage at both boundaries by latest sale location. Churn includes transfers out. Renewal counts extensions by the due date. Legacy terms use current plan lengths and approximate prior expiry. Coverage excludes refunds and ignores early cancellations. MRR uses current list prices of active online plans. Offline renewals are excluded. Refunds remove original receipts. Cash margin uses logged costs. Label expenses “Marketing:” to count acquisition spend. Machine usage is reported time over 24-hour capacity. A dash means no denominator.</p>')
+    panel('Definitions','<p>Outstanding sums reported USD balances on unpaid failure events. Unknown balances are excluded. Revenue per covered member uses mean opening and closing paid counts. Lifetime receipts reflect observed gross payments only. Paid retention tracks coverage at both boundaries by latest sale location. Churn includes transfers out. Renewal counts extensions by the due date. Legacy terms use current plan lengths and approximate prior expiry. Coverage excludes refunds and ignores early cancellations. MRR uses current list prices of active online plans. Offline renewals are excluded. Refunds remove original receipts. Cash margin uses logged costs. Label expenses “Marketing:” to count acquisition spend. Machine usage is reported time over 24-hour capacity. A dash means no denominator.</p>')
 }
 function workbook(){
   const xml='<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="Executive"><Table>'+reportRows.map(row=>'<Row>'+row.map(v=>'<Cell><Data ss:Type="'+(typeof v==='number'?'Number':'String')+'">'+esc(v)+'</Data></Cell>').join('')+'</Row>').join('')+'</Table></Worksheet></Workbook>'

@@ -43,7 +43,7 @@ async function billing(t){
  const now=Math.floor(Date.now()/1000)
  let n=0
  async function send(type,id,end){
- const raw=JSON.stringify({type,id:'evt_'+ ++n,created:now,data:{object:{id,customer:'cus_qa',subscription:'sub_test',status:'paid',currency:'usd',amount_paid:6900,subscription_details:{metadata:{peak_plan:'Plus',peak_club:'1'}},lines:{data:[{period:{end}}]}}}})
+ const raw=JSON.stringify({type,id:'evt_'+ ++n,created:now,data:{object:{id,customer:'cus_qa',subscription:'sub_test',status:'paid',currency:'usd',amount_paid:6900,amount_remaining:6900,subscription_details:{metadata:{peak_plan:'Plus',peak_club:'1'}},lines:{data:[{period:{end}}]}}}})
  const sig=require('node:crypto').createHmac('sha256','fixture').update(now+'.'+raw).digest('hex')
  return db.webhook(raw,'t='+now+',v1='+sig)
  }
@@ -55,9 +55,12 @@ test('Paid subscription goes past due and returns to active after successful nex
  await send('invoice.paid','in_a',now+2592000)
  await send('invoice.payment_failed','in_b',now+5184000)
  assert.equal((await db.snapshot(m)).billing.status,'past_due')
+ assert.equal((await db.snapshot(await actor('owner'))).outstanding[0].cents,6900)
+ assert.equal((await db.snapshot(m)).outstanding,undefined)
  await send('invoice.paid','in_b',now+5184000)
  assert.equal((await db.snapshot(await actor('guest'))).billing.status,'active')
  assert.equal((await db.snapshot(m)).payments.length,2)
+ assert.equal((await db.snapshot(await actor('owner'))).outstanding.length,0)
  assert((await db.redirect(m,'portal',{})).url)
 })
 test('Changing the checkout plan on the same day uses a distinct request key',async t=>{

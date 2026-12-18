@@ -98,10 +98,15 @@ function billing({
           (await run("UPDATE customers SET subscription=NULL,status='ended' WHERE uid=?", uid));(await notify(uid, 'Auto-renewal has ended. Your paid term remains available.'));
         }
       } else if (event.type === 'invoice.payment_failed') {
-        if (sub === account.subscription && account.status !== 'past_due' &&
+        if (sub === account.subscription &&
             !(await one('SELECT receipt FROM invoices WHERE invoice=?', o.id))) {
+          const cents=o.currency==='usd'&&Number.isSafeInteger(o.amount_remaining)&&o.amount_remaining>=0?o.amount_remaining:null
+          await run('INSERT INTO amounts_due(invoice,uid,club,cents,updated) VALUES(?,?,?,?,?) ON CONFLICT(invoice) DO UPDATE SET cents=excluded.cents,updated=excluded.updated WHERE amounts_due.updated<=excluded.updated',
+            o.id,uid,Number(info?.metadata?.peak_club)||1,cents,event.created)
+          if(account.status!=='past_due'){
           await run("UPDATE customers SET status='past_due' WHERE uid=?",uid);
           await notify(uid, 'Payment failed. Update your billing details in the portal.');
+          }
         }
       } else {
         const plan = info?.metadata?.peak_plan;
@@ -111,10 +116,15 @@ function billing({
         check(!account.subscription || account.subscription === sub, 'Subscription conflict.', 409);
         const m = await user(uid);
         const receipt = (await run('INSERT INTO ledger(club,uid,plan,cents,paid,prior,oldplan,oldstate) VALUES(?,?,?,?,?,?,?,?)', Number(info.metadata.peak_club) || 1, uid, plan, o.amount_paid, (o.status_transitions?.paid_at || event.created) * 1000, m.expires, m.plan, m.state));(await run('INSERT INTO invoices VALUES(?,?,?)', o.id, receipt, end));
+        await run('DELETE FROM amounts_due WHERE invoice=?',o.id)
         await run('INSERT INTO coverage VALUES(?,?)',receipt,end);
         if (end > Date.now() && (end > m.expires || m.state === 'Cancelled')) {
           (await run("UPDATE customers SET subscription=?,status='active' WHERE uid=?", sub, uid));(await run("UPDATE users SET plan=?,expires=?,state='Active' WHERE id=?", plan, end, uid));(await notify(uid, 'Payment received for ' + plan + '.'));
         }
+      }
+      if(event.type==='invoice.paid'&&account.subscription===sub){
+        const due=await one('SELECT invoice FROM amounts_due WHERE uid=?',uid)
+        await run('UPDATE customers SET status=? WHERE uid=?',due?'past_due':'active',uid)
       }
       await run('INSERT INTO events VALUES(?,?)', event.id, Date.now());
       return {};

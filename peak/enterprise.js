@@ -65,6 +65,7 @@ module.exports = function enterprise({all,one,run,update,atomic,add,check,field,
       boundaries:await all('SELECT * FROM boundaries'),
       reviews:await all('SELECT * FROM reviews'),
       promos:await all('SELECT * FROM promos'),
+      outstanding:await all('SELECT uid,club,cents FROM amounts_due'),
       customers:await all('SELECT uid,status FROM customers'),
       usage:await all('SELECT s.*,e.club FROM machine_sessions s JOIN equipment e ON e.id=s.equipment')
     })

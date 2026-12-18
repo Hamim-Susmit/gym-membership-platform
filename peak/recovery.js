@@ -18,7 +18,12 @@ async function copy(source, target, restoring=false) {
       try {
         if (dest.prepare('PRAGMA integrity_check').get().integrity_check!=='ok' ||
             dest.prepare('PRAGMA foreign_key_check').get()) throw Error('Integrity check failed')
-        if(restoring) dest.exec('BEGIN; DELETE FROM sessions; DELETE FROM passes; COMMIT;')
+        if(restoring){
+          dest.exec('BEGIN; DELETE FROM sessions; DELETE FROM passes;')
+          if(dest.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='resets'").get())
+            dest.exec('DELETE FROM resets')
+          dest.exec('COMMIT')
+        }
       } finally { dest.close() }
     } catch (error) {
       fs.unlinkSync(target)

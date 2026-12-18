@@ -14,9 +14,12 @@ def press(p,label):
 def expect_text(p,text):
     p.get_by_text(text,exact=False).first.wait_for()
 def nav(p,name):
-    press(p,name)
+    p.locator('#app[aria-busy=true]').wait_for(state='hidden')
+    with p.expect_response('**/api/state') as state:
+        press(p,name)
+    assert state.value.ok
     p.get_by_role('heading',name=name,exact=True).first.wait_for()
-    p.wait_for_load_state('networkidle')
+    p.locator('#app[aria-busy=true]').wait_for(state='hidden')
 def form(p,action,**fields):
     f=p.locator('form[data-action="'+action+'"]')
     for key,value in fields.items():
@@ -27,7 +30,7 @@ def form(p,action,**fields):
         f.locator('button.dark').click()
     assert response.value.ok, (action,response.value.text())
     p.locator('dialog').wait_for(state='hidden')
-    p.wait_for_load_state('networkidle')
+    p.locator('#app[aria-busy=true]').wait_for(state='hidden')
 def login(role,width=1420):
     p=browser.new_page(viewport={'width':width,'height':920})
     p.set_default_timeout(4000)
@@ -68,14 +71,18 @@ with sync_playwright() as pw:
         form(m,'review',body='Great facilities')
         assert not m.request.get(BASE+'/api/catalog').json()['reviews']
         nav(o,'Operations')
-        press(o,'Publish')
-        o.wait_for_load_state('networkidle')
+        with o.expect_response('**/api/state') as state:
+            press(o,'Publish')
+        assert state.value.ok
+        o.locator('#app[aria-busy=true]').wait_for(state='hidden')
         p=browser.new_page()
         p.set_default_timeout(4000)
         p.goto(BASE+'/discover')
         expect_text(p,'Great facilities')
-        press(o,'Hide')
-        o.wait_for_load_state('networkidle')
+        with o.expect_response('**/api/state') as state:
+            press(o,'Hide')
+        assert state.value.ok
+        o.locator('#app[aria-busy=true]').wait_for(state='hidden')
         assert not p.request.get(BASE+'/api/catalog').json()['reviews']
     def ops():
         nav(o,'Operations')
@@ -96,8 +103,10 @@ with sync_playwright() as pw:
         form(o,'shift',uid=2,start=(datetime.now()+timedelta(days=2)).strftime('%Y-%m-%dT12:00'),price='25.50')
         nav(s,'Operations')
         expect_text(s,'$25.50')
-        press(o,'Cancel')
-        o.wait_for_load_state('networkidle')
+        with o.expect_response('**/api/state') as state:
+            press(o,'Cancel')
+        assert state.value.ok
+        o.locator('#app[aria-busy=true]').wait_for(state='hidden')
         assert not o.request.get(BASE+'/api/state').json()['shifts']
     def measurements():
         nav(m,'Progress')
@@ -116,8 +125,10 @@ with sync_playwright() as pw:
         nav(m,'Billing')
         press(m,'Vacation pause')
         form(m,'vacation',days=2)
-        press(m,'Resume now')
-        m.wait_for_load_state('networkidle')
+        with m.expect_response('**/api/state') as state:
+            press(m,'Resume now')
+        assert state.value.ok
+        m.locator('#app[aria-busy=true]').wait_for(state='hidden')
         assert m.request.get(BASE+'/api/state').json()['me']['state']=='Active'
     def exports():
         nav(o,'Executive')
@@ -158,14 +169,18 @@ with sync_playwright() as pw:
         form(o,'announce',body='New timetable posted')
         nav(m,'Inbox')
         expect_text(m,'New timetable posted')
-        press(m,'Mark read')
-        m.wait_for_load_state('networkidle')
+        with m.expect_response('**/api/state') as state:
+            press(m,'Mark read')
+        assert state.value.ok
+        m.locator('#app[aria-busy=true]').wait_for(state='hidden')
         assert all(n['seen'] for n in m.request.get(BASE+'/api/state').json()['notices'])
     def preferences():
         nav(m,'Classes')
         for action in ['saveClass','favorite']:
-            m.locator('[data-a='+action+']').first.click()
-            m.wait_for_load_state('networkidle')
+            with m.expect_response('**/api/state') as state:
+                m.locator('[data-a='+action+']').first.click()
+            assert state.value.ok
+            m.locator('#app[aria-busy=true]').wait_for(state='hidden')
         m.reload()
         st=m.request.get(BASE+'/api/state').json()
         assert len(st['favorites'])==len(st['saved'])==1
