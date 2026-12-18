@@ -110,3 +110,17 @@ Additional POST actions under /api/ use JSON. Each operation derives the actor f
 | sponsor, linkGroup | name, kind, seats, discount or uid and sponsor name (empty unlinks) | Owner |
 | invite | Empty object | Member |
 | sell | uid, plan, optional code or redeem | Network desk or owner |
+
+## Legacy feature consolidation
+
+Member-only `POST /api/log` accepts optional `clientId` (16–80 URL-safe
+characters) and `completedAt` (Unix milliseconds, at most 90 days old) together
+for offline retry receipts. Offline requests cannot include weight. Receipt IDs
+are scoped to the authenticated account and retries do not recreate removed logs.
+
+`POST /api/shareWorkout` takes `{id,consent:true}` for an owned workout log;
+the share appears in the currently selected club member feed.
+`POST /api/unshareWorkout` takes `{id}` and removes the share regardless of the
+member's current club. Member state includes `sharedWorkouts` for owned posts and
+`workoutFeed` for the current club. Other members' private log identifiers are
+returned as null. Staff and trainers cannot access this feed.

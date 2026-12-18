@@ -18,16 +18,18 @@ const exercises = [
 const routines = [
  ['Standing basics',[0,1,2,4]],['Lower body',[6,2,7,0]],['Mat and core',[3,5,3,5]]
 ]
-const actions=new Set(['foods','meal','water','removeEntry','healthSync','eraseHealth','removeLog'])
+const actions=new Set(['foods','meal','water','removeEntry','healthSync','eraseHealth','removeLog','shareWorkout','unshareWorkout'])
 function wellness({one,all,run,update,check,number,field}){
   function dateKey(value){
     check(typeof value==='string'&&/^\d{4}-\d\d-\d\d$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value,'Invalid calendar day.')
     check(Date.parse(value)<=Date.now()+86400000,'Future entries are unavailable.')
     return value
   }
-  async function state(uid){
+  async function state(uid,club){
     return {
       activities,exercises,routines,foodCount:foods.length,
+      sharedWorkouts:await all('SELECT logid,club FROM workout_shares WHERE uid=?',uid),
+      workoutFeed:await all('SELECT CASE WHEN s.uid=? THEN s.logid ELSE NULL END AS logid,u.name,s.created FROM workout_shares s JOIN users u ON u.id=s.uid WHERE s.club=? AND s.created>=? ORDER BY s.created DESC,s.logid DESC LIMIT 50',uid,club,Date.now()-30*86400000),
       meals:await all('SELECT * FROM diary WHERE uid=? ORDER BY id DESC',uid),
       health:await all('SELECT * FROM daily_health WHERE uid=? ORDER BY localday DESC',uid)
     }
@@ -37,6 +39,15 @@ function wellness({one,all,run,update,check,number,field}){
     const title=field(b.title)
     const effort=number(b.effort,1,10)
     const kg=b.kg
+    const retry=b.clientId!==undefined||b.completedAt!==undefined
+    let created=Date.now()
+    if(retry){
+      check(typeof b.clientId==='string'&&/^[A-Za-z0-9_-]{16,80}$/.test(b.clientId),'Invalid workout request ID.')
+      created=number(b.completedAt,1,Date.now()+60000)
+      if(await one('SELECT client_id FROM workout_receipts WHERE uid=? AND client_id=?',uid,b.clientId))return {message:'Workout already saved',duplicate:true}
+      check(created>=Date.now()-90*86400000,'Offline workout is more than 90 days old.')
+      check(kg==null,'Offline workouts cannot include body weight.')
+    }
     let kcal=null,activity=null
     if(kg!=null){
       check(Number.isFinite(kg)&&kg>=20&&kg<=500,'Check weight and units.')
@@ -44,11 +55,23 @@ function wellness({one,all,run,update,check,number,field}){
       activity=name
       kcal=Math.round(met*3.5*kg*minutes/200)
     }
-    const id=await run('INSERT INTO logs(uid,title,minutes,effort,created) VALUES(?,?,?,?,?)',uid,title,minutes,effort,Date.now())
+    const id=await run('INSERT INTO logs(uid,title,minutes,effort,created) VALUES(?,?,?,?,?)',uid,title,minutes,effort,created)
+    if(retry)await run('INSERT INTO workout_receipts(uid,client_id,created) VALUES(?,?,?)',uid,b.clientId,Date.now())
     if(kcal!==null)await run('INSERT INTO expenditure(logid,activity,kcal) VALUES(?,?,?)',id,activity,kcal)
     return {message:kcal===null?'Workout saved':'Workout saved · about '+kcal+' kcal',kcal}
   }
-  async function change(uid,action,b){
+  async function change(uid,action,b,club){
+    if(action==='shareWorkout'||action==='unshareWorkout'){
+      const id=number(b.id)
+      check(await one('SELECT id FROM logs WHERE id=? AND uid=?',id,uid),'Workout unavailable.',404)
+      if(action==='unshareWorkout'){
+        await run('DELETE FROM workout_shares WHERE logid=? AND uid=?',id,uid)
+        return {message:'Workout is private'}
+      }
+      check(b.consent===true,'Confirm sharing your name and workout completion.',403)
+      await run('INSERT INTO workout_shares(logid,uid,club,created) VALUES(?,?,?,?) ON CONFLICT(logid) DO NOTHING',id,uid,club,Date.now())
+      return {message:'Shared with members viewing this club'}
+    }
     if(action==='foods'){
       const tokens=field(b.q,90,2).toLowerCase().split(/\s+/)
       return {results:foods.filter(f=>tokens.every(t=>f[1].toLowerCase().includes(t))).slice(0,35)}
@@ -56,6 +79,7 @@ function wellness({one,all,run,update,check,number,field}){
     if(action==='removeLog'){
       const id=number(b.id)
       check(await one('SELECT id FROM logs WHERE id=? AND uid=?',id,uid),'Workout unavailable.',404)
+      await run('DELETE FROM workout_shares WHERE logid=? AND uid=?',id,uid)
       await run('DELETE FROM expenditure WHERE logid=?',id)
       await run('DELETE FROM logs WHERE id=? AND uid=?',id,uid)
       return {}

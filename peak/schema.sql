@@ -75,3 +75,8 @@ CREATE TABLE IF NOT EXISTS deliveries(id TEXT PRIMARY KEY,uid INTEGER REFERENCES
 CREATE TABLE IF NOT EXISTS coverage(receipt INTEGER PRIMARY KEY REFERENCES ledger,valid_until INTEGER);
 CREATE TABLE IF NOT EXISTS google_links(uid INTEGER PRIMARY KEY REFERENCES users,subject TEXT NOT NULL UNIQUE);
 CREATE TABLE IF NOT EXISTS amounts_due(invoice TEXT PRIMARY KEY,uid INTEGER REFERENCES users,club INTEGER REFERENCES clubs,cents INTEGER,updated INTEGER);
+
+-- Legacy feature consolidation: retry receipts and explicit workout sharing.
+CREATE TABLE IF NOT EXISTS workout_receipts(uid INTEGER REFERENCES users,client_id TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(uid,client_id));
+CREATE TABLE IF NOT EXISTS workout_shares(logid INTEGER PRIMARY KEY REFERENCES logs,uid INTEGER NOT NULL REFERENCES users,club INTEGER NOT NULL REFERENCES clubs,created INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS workout_share_club ON workout_shares(club,created);

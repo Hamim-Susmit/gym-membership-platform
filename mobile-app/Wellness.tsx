@@ -1,19 +1,30 @@
-import React,{useState} from 'react'
+import React,{useState,useEffect,useRef} from 'react'
 import {Alert,Text,View,Pressable,TextInput,StyleSheet,Platform} from 'react-native'
 import {preview,day,permissions,Daily} from './activity'
+import * as Secure from 'expo-secure-store'
+import {readQueue,queueWorkout} from './offlineWorkouts'
 type Food=[number,string,number,number,number,number]
 type Meal={id:number,name:string,meal:string,localday:string,quantity:number,kcal:number,protein:number,carbs:number,fat:number}
 export type WellnessData={health:Daily[],meals:Meal[],exercises:string[][],activities:[string,number][],logs:{title:string,minutes:number,kcal:number|null,created:number}[]}
-type Props={data:WellnessData,tab:string,run:(action:string,body?:object)=>Promise<void>,api:(action:'foods',body:{q:string})=>Promise<{results:Food[]}>}
+type Props={queueKey:string,syncOffline:()=>Promise<number>,data:WellnessData,tab:string,run:(action:string,body?:object)=>Promise<void>,api:(action:'foods',body:{q:string})=>Promise<{results:Food[]}>}
 function Action({title,press}:{title:string,press:()=>void}){
   return <Pressable accessibilityRole="button" onPress={press} style={s.button}><Text style={s.strong}>{title}</Text></Pressable>
 }
-export default function Wellness({data,tab,run,api}:Props){
+export default function Wellness({data,tab,run,api,queueKey,syncOffline}:Props){
   const [draft,setDraft]=useState<Daily|null>(null),[loading,setLoading]=useState(false)
   const [q,query]=useState(''),[foods,results]=useState<Food[]>([]),[food,pick]=useState<Food|null>(null)
   const [grams,portion]=useState('100'),[meal,choose]=useState('Lunch')
   const [kg,weight]=useState(''),[mins,duration]=useState('20'),[activity,type]=useState(0),[effort,rate]=useState('5')
   const [move,expand]=useState(-1)
+  const [queued,setQueued]=useState(0),[queueReady,setQueueReady]=useState(false),queueLock=useRef(false)
+  async function refreshQueue(){setQueued((await readQueue(Secure,queueKey)).length);setQueueReady(true)}
+  useEffect(()=>{if(tab==='Training'&&Platform.OS!=='web')refreshQueue().catch(()=>setQueueReady(false))},[queueKey,tab])
+  async function queueAction(action:()=>Promise<unknown>){
+    if(queueLock.current)return
+    queueLock.current=true
+    try{await action()}catch(e){Alert.alert('Offline workouts',String(e))}
+    finally{try{await refreshQueue()}catch{setQueueReady(false)}queueLock.current=false}
+  }
   const today=day()
   const entries=data.meals.filter(m=>m.localday===today)
   const sum=(key:'protein'|'carbs'|'fat'|'kcal')=>entries.reduce((n,m)=>n+m[key],0)
@@ -70,6 +81,13 @@ export default function Wellness({data,tab,run,api}:Props){
     <Text>Weight in kg · optional, used for this calculation only</Text><TextInput style={s.field} keyboardType="decimal-pad" value={kg} onChangeText={weight}/>
     {!!Number(kg)&&<Text>Estimated gross energy · {Math.round(met*3.5*Number(kg)*Number(mins)/200)} kcal. Includes resting energy. Keep separate from watch totals.</Text>}
     <Action title="Save session" press={()=>run('log',{title:name,activity,minutes:Number(mins),effort:Number(effort),kg:kg?Number(kg):null})}/>
+    {Platform.OS!=='web'&&<View style={s.group}>
+      <Text style={s.strong}>Offline workouts · {queued} pending</Text>
+      <Text>Save a session securely on this phone, without body weight. Return to Training and sync when online while signed into the same account.</Text>
+      {queueReady?<><Action title="Save offline" press={()=>void queueAction(()=>queueWorkout(Secure,queueKey,{title:name,minutes:Number(mins),effort:Number(effort)}))}/>
+      {queued>0&&<><Action title="Sync pending workouts" press={()=>void queueAction(async()=>{const n=await syncOffline();Alert.alert(n+' workout(s) synced')})}/>
+      <Action title="Discard pending workouts" press={()=>Alert.alert('Discard all unsynced workouts?','Saved server workouts are unaffected.',[{text:'Cancel',style:'cancel'},{text:'Discard',style:'destructive',onPress:()=>void queueAction(()=>Secure.deleteItemAsync(queueKey))}])}/></>}</>:<Text>Secure offline storage is unavailable.</Text>}
+    </View>}
     {data.logs.slice(0,5).map((l,i)=><Text key={i}>{l.title} · {l.minutes} min · {l.kcal??'—'} kcal</Text>)}
   </View>
 }
