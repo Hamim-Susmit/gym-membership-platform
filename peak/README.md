@@ -1,6 +1,6 @@
 # Peak Athletic Club
 
-A multi-location membership system for a front desk, trainers, members and a club owner. The web client and HTTP API run in one Node.js 24 process. SQLite is the default. PostgreSQL through Prisma is optional. All runtime code ships in this folder.
+A multi-location membership system for a front desk, trainers, members and a club owner. The web client and HTTP API run in one Node.js 24 process. SQLite is the default. PostgreSQL through Prisma is optional. The base demo runs without optional services. See the [feature audit and integration guide](ROADMAP.md).
 
 [Public onboarding, branch operations, executive metrics and recovery](ENTERPRISE.md) · [Model evaluation](analytics/README.md)
 
@@ -65,7 +65,7 @@ The repository workflow runs these checks from the peak directory. PostgreSQL CI
 
 ## Private local setup
 
-Use DEMO=0 and a separate DB_FILE. On first startup supply OWNER_EMAIL and OWNER_PASSWORD (at least 10 characters) through your shell or secret manager. Remove the bootstrap credentials from the environment after initial creation. Default private file is peak.sqlite. The initial owner can add staff, trainers and members. Members can change their password under Account. There is no email delivery or self-service password reset.
+Use DEMO=0 and a separate DB_FILE. On first startup supply OWNER_EMAIL and OWNER_PASSWORD (at least 10 characters) through your shell or secret manager. Remove the bootstrap credentials from the environment after initial creation. Default private file is peak.sqlite. The initial owner can add staff, trainers and members. Members can change their password under Account. An optional HTTPS relay delivers recovery codes.
 
 ```sh
 # With OWNER_EMAIL and OWNER_PASSWORD already exported
@@ -102,13 +102,13 @@ From mobile-app run npm ci and then set EXPO_PUBLIC_PEAK_URL to the reachable HT
 
 ## Online payments
 
-Leave Stripe unset for the offline ledger. In private mode set STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and APP_URL on the server only. APP_URL is the trusted HTTPS return URL. Start with test keys and a dedicated Stripe account. Configure a portal for payment methods and cancellation. Disable plan switching and enable the provider’s duplicate subscription prevention. Point a signed webhook at /api/webhook on the API origin. Subscribe to invoice.paid, invoice.payment_failed and customer.subscription.deleted.
+Leave Stripe unset for the offline ledger. In private mode set STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and APP_URL on the server only. APP_URL is the trusted HTTPS return URL. Start with test keys and a dedicated Stripe account. Configure a portal for payment methods and cancellation. Enable duplicate subscription prevention. Keep plan switching off unless using the explicit [price mapping](ROADMAP.md#optional-service-configuration). Point a signed webhook at /api/webhook on the API origin. Subscribe to invoice.paid, invoice.payment_failed and customer.subscription.deleted.
 
 An unpaid or expired member can select a plan in Billing. For Stripe, 30-day and 365-day plans use calendar months and years. Access changes only when a signed paid invoice arrives. The portal handles online cancellation. Previously paid access lasts through the recorded period. The offline refund button cannot reverse a Stripe payment. Provider refunds, disputes and prorated adjustments require manual reconciliation. The integration assumes one USD subscription and one recurring item per account. Test duplicate deliveries, checkout abandonment and cancellation before enabling live keys.
 
 ## Operational limits
 
-Use one server instance for local SQLite. Role-scoped state responses load full histories and synchronous password hashing is intended for modest traffic. Review access controls, retention, backup recovery, front-proxy limits, HTTPS, password recovery and monitoring before onboarding real users. Email delivery is unavailable. See WELLNESS.md for phone-mediated device imports and ENTERPRISE.md for hostname isolation. The private browser sandbox stores fictional data in memory and resets on reload. It is independent of the persistent server.
+Use one server instance for local SQLite. Role-scoped state responses load full histories and synchronous password hashing is intended for modest traffic. Review access controls, retention, backup recovery, front-proxy limits, HTTPS, password recovery and monitoring before onboarding real users. Email delivery requires a configured relay. See WELLNESS.md for phone-mediated device imports and ENTERPRISE.md for hostname isolation. The private browser sandbox stores fictional data in memory and resets on reload. It is independent of the persistent server.
 
 ## Member wellness and club operations
 

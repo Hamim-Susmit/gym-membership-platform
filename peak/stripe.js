@@ -22,6 +22,12 @@ function billing({
     APP_URL: url
   } = process.env;
   const enabled = !demo && !!(key && secret && url);
+  const prices = enabled && process.env.STRIPE_PRICES ? JSON.parse(process.env.STRIPE_PRICES) : null;
+  if (prices && (typeof prices !== 'object' || Array.isArray(prices) ||
+      !Object.values(prices).every(id => /^price_[A-Za-z0-9]+$/.test(id)) ||
+      new Set(Object.values(prices)).size !== Object.keys(prices).length)) {
+    throw Error('Provide one unique Stripe Price ID per plan.');
+  }
   async function request(path, fields, idempotency) {
     const headers = {
       Authorization: 'Bearer ' + key,
@@ -55,6 +61,7 @@ function billing({
     check(!u.expires || u.expires <= Date.now() || u.state === 'Cancelled', 'Wait for your offline term to end.', 409);
     const p = await one('SELECT * FROM plans WHERE name=?', String(body.plan));
     check(p && p.cents>0 && [30, 365].includes(p.days), 'Select a monthly or annual plan.');
+    if (prices) check(Object.hasOwn(prices,p.name), 'This plan has no configured Stripe price.');
     if (!account) {
       const customer = await request('customers', {
         email: u.email,
@@ -75,6 +82,10 @@ function billing({
       'subscription_data[metadata][peak_plan]': p.name,
       'subscription_data[metadata][peak_club]': (await preference(u.id)).club
     };
+    if (prices) {
+      for (const k of Object.keys(params)) if (k.includes('[price_data]')) delete params[k];
+      params['line_items[0][price]'] = prices[p.name];
+    }
     const digest = crypto.createHash('sha256').update(JSON.stringify(params)).digest('hex');
     const session = await request('checkout/sessions', params, 'peak-session-' + digest + '-' + Math.floor(Date.now() / 86400000));
     return {
@@ -104,14 +115,23 @@ function billing({
           await run('INSERT INTO amounts_due(invoice,uid,club,cents,updated) VALUES(?,?,?,?,?) ON CONFLICT(invoice) DO UPDATE SET cents=excluded.cents,updated=excluded.updated WHERE amounts_due.updated<=excluded.updated',
             o.id,uid,Number(info?.metadata?.peak_club)||1,cents,event.created)
           if(account.status!=='past_due'){
-          await run("UPDATE customers SET status='past_due' WHERE uid=?",uid);
-          await notify(uid, 'Payment failed. Update your billing details in the portal.');
+            await run("UPDATE customers SET status='past_due' WHERE uid=?",uid);
+            await notify(uid, 'Payment failed. Update your billing details in the portal.');
           }
         }
       } else {
-        const plan = info?.metadata?.peak_plan;
+        const lines=o.lines?.data||[];
+        const line=lines[0];
+        const price=line?.pricing?.price_details?.price || line?.price?.id;
+        let plan=info?.metadata?.peak_plan;
+        if(prices){
+          check(lines.length===1 && !o.lines.has_more && !line.proration && !line.parent?.subscription_item_details?.proration,
+            'Reconcile multi-line or prorated invoice in Stripe.',409);
+          plan=Object.keys(prices).find(name=>prices[name]===price);
+          check(plan && await one('SELECT name FROM plans WHERE name=?',plan),'Unrecognized Stripe price.',409);
+        }
         if (!plan || (await one('SELECT receipt FROM invoices WHERE invoice=?', o.id))) return {};
-        const end = o.lines?.data?.[0]?.period?.end * 1000;
+        const end = line?.period?.end * 1000;
         check(o.status === 'paid' && o.currency === 'usd' && Number.isSafeInteger(o.amount_paid) && o.amount_paid > 0 && Number.isSafeInteger(end) && String(sub).startsWith('sub_'), 'Unexpected invoice.');
         check(!account.subscription || account.subscription === sub, 'Subscription conflict.', 409);
         const m = await user(uid);

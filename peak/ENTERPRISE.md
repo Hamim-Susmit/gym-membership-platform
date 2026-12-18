@@ -14,7 +14,7 @@ This is a portfolio implementation. Use synthetic records and test billing crede
 
 ## Data definitions
 
-- MRR and ARR use online accounts marked active, an active paid membership and current list prices, allocated to the most recent receipt location. These are run-rate estimates. Discounts and historic price changes can cause differences from collected amounts. Past-due counts reflect failed invoice events for known subscriptions. They do not quantify balances owed.
+- MRR and ARR use online accounts marked active, an active paid membership and current list prices, allocated to the most recent receipt location. These are run-rate estimates. Discounts and historic price changes can cause differences from collected amounts. Past-due counts reflect failed invoice events for known subscriptions. Reported outstanding dollars use remaining amounts on known failed invoices.
 - Net receipts remove reversed sales from their original period. Cash margin is receipts less logged expenses divided by receipts. For the acquisition-cost proxy, prefix marketing costs with `Marketing:`. Missing spend will understate cost. The denominator is members making their first recorded paid purchase. Repeat sales are a share of transactions.
 - Cohorts use first unreversed purchase month in UTC. Branch filters select the acquisition location. Return visits count anywhere in the organization. The denominator changes by column as more members complete each 30-day observation window.
 - Machine utilization divides reported claim time by 24-hour capacity using today's machine count. Trainer utilization uses class overlap with scheduled trainer shifts. Visit duration uses completed visits. Class occupancy counts reserved seats including absences. No-show rate uses marked attendance only.
@@ -39,7 +39,7 @@ In Team, staff default to network desk access. The owner can restrict a staff ac
 
 ## Jobs, recovery and limitations
 
-Private trial registration is off unless PUBLIC_TRIALS=1. The demo shares synthetic data and public passwords. Do not expose it. Private signup still needs identity verification and abuse prevention before public launch. Sample terms have no legal review. An hourly timer delivers in-app term reminders and expired-term prompts, deduplicated by member, message kind and expiry. The process must remain running. No email, SMS or external marketing provider is enabled.
+Private trial registration is off unless PUBLIC_TRIALS=1. The demo shares synthetic data and public passwords. Do not expose it. Private signup still needs identity verification and abuse prevention before public launch. Sample terms have no legal review. An hourly timer delivers in-app term reminders and expired-term prompts, deduplicated by member, message kind and expiry. The process must remain running. Email and SMS require an explicitly configured relay and opt-in for campaigns.
 
 For SQLite, set BACKUP_DIR to a dedicated protected location. Every 24 hours of uptime the server creates a verified copy per database. For an immediate snapshot or a recovery drill run from peak:
 
@@ -54,12 +54,6 @@ PEAK_LOG=1 writes JSON timing and status events to stdout. The health endpoint s
 
 Run `npm test`, `node test/load.js` and the [browser checks](README.md) on disposable data. The load script exercises 250 authenticated reads with ten clients on localhost. It measures the sample fixture and does not establish production capacity. CI checks the private Docker image, browser workflows including keyboard trial registration, database adapters, mobile bundle exports and Next.js routing. No workflow deploys customer data.
 
-## Remaining roadmap
+## Feature status
 
-| Area | Remaining work |
-| --- | --- |
-| Public and member experience | Licensed instructional videos, wallet passes, embedded location map, trainer biographies, careers and public contact routing |
-| Administration and billing | Tenant self-provisioning, granular trainer and desk permissions, sponsor invoices, payroll settlement, provider-level proration, verified production payments |
-| Intelligence and outreach | Real longitudinal validation, contractual churn history, consented campaign trials, evaluated retrieval assistant, email and SMS, birthdays and abandoned signup flows |
-| Engineering | MFA, OAuth, recovery flows, full OpenAPI coverage, distributed queues and throttling, real-time updates, centralized monitoring and accessibility audit |
-| Deployment | Production secrets, domain and infrastructure provisioning, signed mobile builds, physical watch testing, operational review and release approval |
+See the [audit, integration requirements and remaining work](ROADMAP.md).

@@ -1,0 +1,46 @@
+name: Release Peak to staging
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency: peak-staging
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require successful checks for the selected main revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?event=push&head_sha=$GITHUB_SHA")
+          for job in 'CI' 'Authentication smoke test' 'Peak tests'; do
+            jq -e --arg job "$job" '[.workflow_runs[] | select(.name==$job)] | max_by(.run_number).conclusion=="success"' <<<"$runs"
+          done
+  staging:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: peak-staging
+    timeout-minutes: 10
+    steps:
+      - name: Request a revision-pinned rollout and verify private mode
+        env:
+          DEPLOY_URL: ${{ secrets.PEAK_DEPLOY_URL }}
+          DEPLOY_TOKEN: ${{ secrets.PEAK_DEPLOY_TOKEN }}
+          HEALTH_URL: ${{ vars.PEAK_HEALTH_URL }}
+        run: |
+          set -euo pipefail
+          [[ "$DEPLOY_URL" == https://* && "$HEALTH_URL" == https://* && -n "$DEPLOY_TOKEN" ]]
+          curl --fail --silent --show-error --max-time 30 --output /dev/null \
+            -H "Authorization: Bearer $DEPLOY_TOKEN" -H 'Content-Type: application/json' \
+            --data "$(jq -nc --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '{sha:$sha,repository:$repo}')" "$DEPLOY_URL"
+          for attempt in {1..45}; do
+            if curl --fail --silent --max-time 5 "$HEALTH_URL" | jq -e --arg sha "$GITHUB_SHA" '.ok and .demo==false and .revision==$sha' >/dev/null; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Rollout could not be verified. Inspect staging before promoting this build."
+          exit 1

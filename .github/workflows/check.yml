@@ -38,6 +38,7 @@ jobs:
           pid=$!
           trap 'kill "$pid"' EXIT
           curl --retry 10 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:3000/health
+          python test/accessibility.py
           python test/browser.py
           kill "$pid"
           wait "$pid" || true

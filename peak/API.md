@@ -1,11 +1,13 @@
 # HTTP API
 
+GET /openapi.json returns the machine-readable route inventory. See [integrations](ROADMAP.md) for identity, campaign, wallet, monitoring and cache settings.
+
 Use JSON with Content-Type application/json on every POST. The same-origin browser includes the session cookie automatically. Responses are JSON. Successful mutations return 200 and an object. Read the new state after a mutation. Failures return an error string and status 400 (validation), 401 (session), 403 (permissions), 404 (unknown), 409 (state conflict), 413 (size) or 429 (login attempts). Times are epoch milliseconds. IDs and cents are integers.
 
 | Method and path | Body or response | Access |
 | --- | --- | --- |
 | GET /health | ok, demo | Public |
-| POST /api/login | email, password | Public, sets 8-hour cookie |
+| POST /api/login | email, password, otp if enrolled | Public, sets 8-hour cookie |
 | POST /api/logout | {} | Clears current cookie |
 | GET /api/state | me, now, plans, members, team, visits, classes, bookings, counts, payments, workouts, notices, audit | Signed in, role filtered |
 | POST /api/profile | name, phone | Own profile |

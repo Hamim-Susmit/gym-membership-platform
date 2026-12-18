@@ -53,10 +53,24 @@ function start({
     '/app.js': ['app.js', 'text/javascript'],
     '/style.css': ['style.css', 'text/css']
   };
+  // Drop logs rather than block club requests during a collector outage.
+  const logs=[]
+  const collector=/^https:\/\//.test(process.env.PEAK_LOG_URL||'')&&process.env.PEAK_LOG_TOKEN
+  const flush=collector&&setInterval(async()=>{
+    if(!logs.length)return
+    try{
+      const res=await fetch(process.env.PEAK_LOG_URL,{method:'POST',redirect:'error',
+        signal:AbortSignal.timeout(3500),body:JSON.stringify({events:logs.splice(0,250)}),
+        headers:{Authorization:'Bearer '+process.env.PEAK_LOG_TOKEN,'Content-Type':'application/json'}})
+      if(!res.ok)throw Error()
+    }catch{console.error('Log collector unavailable')}
+  },5000)
+  if(flush)flush.unref()
   const metrics={requests:0,errors:0,totalMs:0}
   const server = http.createServer(async (req, res) => {
     const started=performance.now()
     res.on('finish',()=>{
+      if(collector&&logs.length<500)logs.push({at:Date.now(),method:req.method,status:res.statusCode,ms:Math.round(performance.now()-started)})
       metrics.requests++
       if(res.statusCode>=500)metrics.errors++
       metrics.totalMs+=performance.now()-started
@@ -113,7 +127,7 @@ function start({
         return res.end(name==='index.html' && process.env.PEAK_PREFIX==='/peak'?file.toString().replaceAll('="/','="/peak/'):file);
       }
       if (path === '/health') return send({
-        ok: true,...(process.env.PEAK_LIVE==='1'?{live:true}:{}),...(store.google.enabled?{google:true}:{}),
+        ok: true,...(/^[a-f0-9]{40}$/.test(process.env.PEAK_REVISION||'')?{revision:process.env.PEAK_REVISION}:{}),...(process.env.PEAK_LIVE==='1'?{live:true}:{}),...(store.google.enabled?{google:true}:{}),
         demo
       });
       const key = req.headers.authorization?.match(/^Bearer ([0-9a-f]{48})$/)?.[1] || req.headers.cookie?.match(/(?:^|; )peak=([0-9a-f]{48})/)?.[1] || '';
@@ -193,7 +207,7 @@ function start({
     }
   });
   const live=require('./live')(server,registry,tenants)
-  server.on('close', () => {clearInterval(reminders);clearInterval(cleanup);clearInterval(backups);for(const ready of registry.values())ready.then(s=>s.close())});
+  server.on('close', () => {clearInterval(flush);clearInterval(reminders);clearInterval(cleanup);clearInterval(backups);for(const ready of registry.values())ready.then(s=>s.close())});
   return server.listen(port, host);
 }
 if (require.main === module) {

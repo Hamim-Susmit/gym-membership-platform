@@ -30,6 +30,10 @@ Explore [public onboarding](http://127.0.0.1:3000/discover) locally. See [the op
 
 Peak keeps its own member records and sessions. Enabling it does not migrate existing customers or overwrite the older applications. Production billing and native distribution require separate provider configuration.
 
+## Feature coverage
+
+[Feature audit, configuration, tests and release limits](peak/ROADMAP.md)
+
 ## Test coverage
 
 Run `npm test` from the repository root. See [local setup](docs/local-setup.md) for optional services and [architecture](docs/architecture.md) for application boundaries.

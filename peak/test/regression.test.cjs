@@ -42,8 +42,8 @@ async function billing(t){
  }
  const now=Math.floor(Date.now()/1000)
  let n=0
- async function send(type,id,end){
- const raw=JSON.stringify({type,id:'evt_'+ ++n,created:now,data:{object:{id,customer:'cus_qa',subscription:'sub_test',status:'paid',currency:'usd',amount_paid:6900,amount_remaining:6900,subscription_details:{metadata:{peak_plan:'Plus',peak_club:'1'}},lines:{data:[{period:{end}}]}}}})
+ async function send(type,id,end,price){
+ const raw=JSON.stringify({type,id:'evt_'+ ++n,created:now,data:{object:{id,customer:'cus_qa',subscription:'sub_test',status:'paid',currency:'usd',amount_paid:6900,amount_remaining:6900,subscription_details:{metadata:{peak_plan:'Plus',peak_club:'1'}},lines:{data:[{period:{end},pricing:{price_details:{price}}}]}}}})
  const sig=require('node:crypto').createHmac('sha256','fixture').update(now+'.'+raw).digest('hex')
  return db.webhook(raw,'t='+now+',v1='+sig)
  }
@@ -241,4 +241,19 @@ test('Google code flow requires explicit linking, state, matching email and one-
  await assert.rejects(db.google.finish(id))
  await db.change(user,'unlinkGoogle',{})
  await assert.rejects(flow(false))
+})
+
+test('Mapped recurring prices follow paid plan changes and reject an unknown price',async t=>{
+ const original=process.env.STRIPE_PRICES
+ process.env.STRIPE_PRICES=JSON.stringify({Plus:'price_P',Annual:'price_A',Essential:'price_E'})
+ t.after(()=>{if(original===undefined)delete process.env.STRIPE_PRICES;else process.env.STRIPE_PRICES=original})
+ const {db,m,send,now,sessions,actor}=await billing(t)
+ assert.equal(new URLSearchParams(sessions[0][1]).get('line_items[0][price]'),'price_P')
+ await send('invoice.paid','initial',now+2592000,'price_P')
+ await assert.rejects(send('invoice.paid','unknown',now+31536000,'price_missing'))
+ await send('invoice.paid','upgrade',now+31536000,'price_A')
+ assert.equal((await actor('guest')).plan,'Annual')
+ await send('invoice.paid','downgrade',now+34560000,'price_E')
+ assert.equal((await actor('guest')).plan,'Essential')
+ assert.equal((await db.snapshot(m)).payments.length,3)
 })
