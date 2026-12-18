@@ -106,10 +106,12 @@ async function open(file, demo = false, credentials = process.env) {
   const user = async id => await one('SELECT id,name,email,role,plan,state,expires,phone FROM users WHERE id=?', id);
   const notify = async (id, msg) => await run('INSERT INTO notices(uid,body,created) VALUES(?,?,?)', id, msg, Date.now());
   const active = (m, at) => m.state === 'Active' && m.expires > at;
-  async function login(address, password) {
+  const community=require('./community').community({one,all,run,update,atomic,check,number,field,email,hash,digest,token,notify,demo,config:credentials})
+  async function login(address, password, code) {
     const u = await one('SELECT * FROM users WHERE email=?', email(address));
     const test = hash(field(password, 128), u?.hash.split(':')[0] || 'missing');
     check(u && timingSafeEqual(Buffer.from(test), Buffer.from(u.hash)), 'Invalid email or password.', 401);
+    await community.verify(u.id,code);
     const key = token();
     await run('DELETE FROM sessions WHERE expires<=?', Date.now());
     await run('INSERT INTO sessions VALUES(?,?,?)', digest(key), u.id, Date.now() + 8 * 3600000);
@@ -125,7 +127,7 @@ async function open(file, demo = false, credentials = process.env) {
   async function snapshot(u) {
     const bound=await enterprise.scope(u.id)
     const site=bound||(await preference(u.id)).club
-    const extra=await enterprise.state(u,site)
+    const extra={...await enterprise.state(u,site),...await community.state(u,site)}
     if(bound) return {
       ...extra,shifts:extra.shifts.filter(s=>s.club===bound),me:u,bound,visits:[],classes:[],workouts:[],bookings:[],counts:[],now:Date.now(),preference:{club:bound},
       clubs:[{...await one('SELECT * FROM clubs WHERE id=?',bound),inside:await occupancy(bound)}],
@@ -166,7 +168,7 @@ async function open(file, demo = false, credentials = process.env) {
       classes: await all('SELECT * FROM classes ORDER BY start'),
       bookings: await all('SELECT b.* FROM bookings b JOIN classes c ON c.id=b.cid WHERE (? IS NULL OR b.uid=?) AND (? IS NULL OR c.trainer=?)', uid, uid, trainer ? u.id : null, trainer ? u.id : null),
       counts: await all("SELECT cid,count(*) AS n FROM bookings WHERE status IN ('Booked','Attended','Missed') GROUP BY cid"),
-      payments: trainer ? [] : await all('SELECT l.*,i.invoice FROM ledger l LEFT JOIN invoices i ON l.id=i.receipt WHERE ? IS NULL OR uid=? ORDER BY l.id DESC', uid, uid),
+      payments: trainer ? [] : await all('SELECT l.*,i.invoice,c.valid_until FROM ledger l LEFT JOIN invoices i ON l.id=i.receipt LEFT JOIN coverage c ON c.receipt=l.id WHERE ? IS NULL OR uid=? ORDER BY l.id DESC', uid, uid),
       workouts: u.role === 'Staff' ? [] : await all('SELECT * FROM workouts WHERE (? IS NULL OR uid=?) AND (? IS NULL OR trainer=?) ORDER BY id DESC', uid, uid, trainer ? u.id : null, trainer ? u.id : null),
       notices: await all('SELECT * FROM notices WHERE uid=? ORDER BY id DESC LIMIT 50', u.id),
       audit: u.role === 'Owner' ? await all('SELECT * FROM audit ORDER BY id DESC LIMIT 250') : []
@@ -214,9 +216,9 @@ async function open(file, demo = false, credentials = process.env) {
     let result = {},
       ref = u.id;
     const bound=await enterprise.scope(u.id)
-    if(bound)allow(['stock','ticket','resolve','returnMachine','repair','report','password','profile','read'].includes(action))
+    if(bound)allow(['setupFactor','confirmFactor','disableFactor','closeLead','stock','ticket','resolve','returnMachine','repair','report','password','profile','read'].includes(action))
     const site = bound||(await preference(u.id)).club;
-    const handled=await enterprise.act(u,site,action,b)
+    const handled=await community.act(u,site,action,b)||await enterprise.act(u,site,action,b)
     if(handled)return handled
     const location = await one('SELECT * FROM clubs WHERE id=?', site);
     if(wellness.actions.has(action)||action==='log'){
@@ -342,12 +344,14 @@ async function open(file, demo = false, credentials = process.env) {
           break;
         }
       case 'profile':
+        if (u.phone!==b.phone) await run("UPDATE outreach SET channel='off' WHERE uid=? AND channel='sms'",u.id);
         await run('UPDATE users SET name=?,phone=? WHERE id=?', field(b.name), field(b.phone, 30, 0), u.id);
         break;
       case 'password':
         {
           const old = (await one('SELECT hash FROM users WHERE id=?', u.id)).hash;
           check(hash(field(b.current, 128), old.split(':')[0]) === old, 'Current password incorrect.');
+          await run('DELETE FROM resets WHERE uid=?',u.id);
           await run('UPDATE users SET hash=? WHERE id=?', hash(field(b.password, 128, 10)), u.id);
           await run('DELETE FROM sessions WHERE uid=?', u.id);
           await run('DELETE FROM passes WHERE uid=?', u.id);
@@ -396,6 +400,7 @@ async function open(file, demo = false, credentials = process.env) {
           if(b.redeem)await run('INSERT INTO rewards VALUES(?,?)',ref,100)
           if(code||group||b.redeem)result.message='Recorded $'+(p.cents/100).toFixed(2)
           const end = (active(m, now) ? m.expires : now) + p.days * day;
+          await run('INSERT INTO coverage VALUES(?,?)',ref,end);
           await run("UPDATE users SET plan=?,state='Active',expires=? WHERE id=?", p.name, end, m.id);
           await notify(m.id, p.name + ' membership recorded for ' + p.days + ' days.');
           break;
@@ -578,7 +583,14 @@ async function open(file, demo = false, credentials = process.env) {
       preference,
       demo
     }),
-    catalog:enterprise.catalog,register:enterprise.register,remind:enterprise.remind,
+    catalog:async()=>({...await enterprise.catalog(),...await community.directory()}),
+    publicAction:community.publicAction,
+    register:enterprise.register,
+    remind:async(now=Date.now())=>{
+      const count=await enterprise.remind(now)
+      await community.campaigns(now)
+      return count
+    },
     login,
     session,
     snapshot,

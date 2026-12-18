@@ -115,3 +115,92 @@ test('Food catalog IDs, names, energy and macros are internally valid',()=>{
  assert.equal(foods.length,7233)
  assert.ok(foods.every(([id,name,...v])=>Number.isInteger(id)&&id>0&&name&&v.length===4&&v.every(n=>Number.isFinite(n)&&n>=0)))
 })
+
+const {otp}=require('../community')
+test('Authenticator setup, session revocation, time counter and replay protection',async t=>{
+ assert.equal(otp('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',1), '287082')
+ const {db,actor}=await club(t)
+ const password='PeakDemo24!',login=code=>db.login('member@peak.test',password,code)
+ const key=await login(),u=await db.session(key)
+ await assert.rejects(db.change(u,'setupFactor',{current:'wrong'}))
+ const {secret}=await db.change(u,'setupFactor',{current:password})
+ const step=Math.floor(Date.now()/30000)
+ await db.change(u,'confirmFactor',{otp:otp(secret,step-1)})
+ await assert.rejects(db.session(key))
+ await assert.rejects(login())
+ const code=otp(secret,step)
+ const state=await db.snapshot(await db.session(await login(code)))
+ assert.equal(state.twoFactor,true)
+ assert(!JSON.stringify(state).includes(secret))
+ await assert.rejects(login(code))
+ await assert.rejects(db.change(u,'setupFactor',{current:password}))
+ assert.equal((await db.snapshot(await actor('staff'))).twoFactor,false)
+})
+test('Public directory separates job listings, coach profiles and private branch inquiries',async t=>{
+ const {db,actor}=await club(t),owner=await actor('owner'),member=await actor('member')
+ const job={title:'Trainer',description:'Morning classes'}
+ await assert.rejects(db.change(member,'job',job))
+ await db.change(owner,'job',job)
+ await db.change(await actor('trainer'),'biography',{specialty:'Cycling',bio:'I teach spin.'})
+ await db.publicAction('inquire',{topic:'Careers',club:2,email:'apply@example.test',body:'Interested'})
+ const directory=await db.catalog()
+ assert.equal(directory.coaches[0].specialty,'Cycling')
+ assert.equal(directory.jobs[0].title,job.title)
+ assert(!JSON.stringify(directory).includes('apply@example.test'))
+ assert.equal((await db.snapshot(owner)).leads.length,0)
+ assert.equal((await db.snapshot(member)).leads,undefined)
+ await db.change(owner,'choose',{club:2})
+ const lead=(await db.snapshot(owner)).leads[0]
+ await db.change(owner,'closeLead',{ref:lead.id})
+ assert.equal((await db.snapshot(owner)).leads.length,0)
+ await assert.rejects(db.change(owner,'video',{title:'Wall push-up',url:'file:///unavailable'}))
+ await db.change(owner,'video',{title:'Wall push-up',url:'https://example.test/video'})
+ assert.equal((await db.snapshot(member)).videos.length,1)
+ assert((await db.publicAction('ask',{question:'freeze for vacation'})).answer.includes('Billing'))
+ assert.equal((await db.publicAction('ask',{question:'unknown'})).sources.length,0)
+})
+test('Birthday credit is issued only once per calendar year and demo delivery is off',async t=>{
+ const {db,actor}=await club(t),u=await actor('member')
+ const birthday=new Date().toISOString().slice(5,10)
+ await assert.rejects(db.change(u,'preferences',{birthday,channel:'email',consent:'yes'}))
+ await db.change(u,'preferences',{birthday,channel:'off'})
+ const before=(await db.snapshot(u)).points
+ await db.remind()
+ await db.remind()
+ assert.equal((await db.snapshot(u)).points,before+25)
+})
+test('Relay fixtures cover opt-in, reminders, account recovery and private FAQ summarization',async t=>{
+ const fetch0=global.fetch,requests=[]
+ global.fetch=async(url,opts)=>{
+   requests.push(JSON.parse(opts.body))
+   return {ok:true,json:async()=>({choices:[{message:{content:'Seven days.'}}]})}
+ }
+ const config={OWNER_EMAIL:'owner@peak.test',OWNER_PASSWORD:'PeakDemo24!',RELAY_URL:'https://relay.test',RELAY_TOKEN:'fixture',
+   HELP_URL:'https://help.test',HELP_MODEL:'fixture',HELP_KEY:'test'}
+ const db=await open(':memory:',false,config)
+ t.after(()=>{global.fetch=fetch0;return db.close()})
+ const email='test@example.test',password=config.OWNER_PASSWORD
+ const owner=await db.session(await db.login(config.OWNER_EMAIL,password))
+ await db.change(owner,'create',{role:'Member',email,name:'Tester',password})
+ const key=await db.login(email,password),u=await db.session(key)
+ const answer=await db.publicAction('ask',{question:'trial pricing for test@example.test'})
+ assert(answer.generated)
+ assert(!JSON.stringify(requests[0]).includes(email))
+ await db.publicAction('recover',{email})
+ const proof=requests.at(-1).body.split(' ').pop()
+ const args={proof,password:'next-password'}
+ await db.publicAction('reset',args)
+ await assert.rejects(db.publicAction('reset',args))
+ await assert.rejects(db.session(key))
+ const member=await db.session(await db.login(email,args.password))
+ await assert.rejects(db.change(member,'preferences',{channel:'email'}))
+ const now=Date.now()+2*86400000
+ await db.change(member,'preferences',{channel:'email',consent:'yes',birthday:new Date(now).toISOString().slice(5,10)})
+ for(const address of [email,'unregistered@example.test'])
+   await db.publicAction('inquire',{email:address,topic:'Trial reminder',club:1,body:'Reminder',consent:'yes'})
+ await db.remind(now)
+ await db.remind(now)
+ assert.equal(requests.filter(r=>r.body?.includes('birthday')).length,1)
+ assert.equal(requests.filter(r=>r.body?.includes('finish registering')).length,1)
+ assert.equal(requests.at(-1).to,'unregistered@example.test')
+})

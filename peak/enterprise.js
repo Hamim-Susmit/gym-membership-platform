@@ -37,7 +37,8 @@ module.exports = function enterprise({all,one,run,update,atomic,add,check,field,
     const referrals=(await one('SELECT count(*) AS n FROM referrals r WHERE referrer=? AND EXISTS (SELECT id FROM ledger l WHERE l.uid=r.uid AND l.refunded IS NULL AND l.cents>0)',uid)).n
     const earned=(await one('SELECT count(*) AS n FROM ledger WHERE uid=? AND refunded IS NULL AND cents>0',uid)).n
     const used=(await one('SELECT coalesce(sum(r.points),0) AS n FROM rewards r JOIN ledger l ON l.id=r.receipt WHERE l.uid=? AND l.refunded IS NULL',uid)).n
-    return referrals*100+earned*10-used
+    const birthdays=(await one("SELECT count(*) AS n FROM reminders WHERE uid=? AND kind='birthday'",uid)).n
+    return referrals*100+earned*10+birthdays*25-used
   }
   async function state(u,club){
     const owner=u.role==='Owner',desk=owner||u.role==='Staff',member=u.role==='Member'

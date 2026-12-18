@@ -60,7 +60,7 @@ function start({
     }
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; media-src 'self' blob:");
+    res.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; media-src 'self' blob:; frame-src https://www.google.com");
     const send = (data, status = 200) => {
       res.writeHead(status, {
         'Content-Type': 'application/json'
@@ -118,7 +118,7 @@ function start({
       function cookie(value) {
         res.setHeader('Set-Cookie', 'peak=' + value + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=' + (value ? 28800 : 0) + (process.env.SECURE_COOKIE === '1' ? '; Secure' : ''));
       }
-      if (action === 'login'||action==='register') {
+      if (['login','register','inquire','ask','recover','reset'].includes(action)) {
         const ip = peer+':'+action;
         const recent = (attempts.get(ip) || []).filter(t => Date.now() - t < 60000);
         if (recent.length >= 10) return send({
@@ -129,7 +129,8 @@ function start({
           if(!demo&&process.env.PUBLIC_TRIALS!=='1')return send({error:'Contact the front desk to start a trial.'},403)
           return send(await store.register(body))
         }
-        const next = await store.login(body.email, body.password);
+        if(action!=='login')return send(await store.publicAction(action,body))
+        const next = await store.login(body.email, body.password, body.otp);
         attempts.delete(ip);
         await store.logout(key);
         if(body.native===true)return send({token:next});

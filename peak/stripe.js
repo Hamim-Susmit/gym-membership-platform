@@ -111,6 +111,7 @@ function billing({
         check(!account.subscription || account.subscription === sub, 'Subscription conflict.', 409);
         const m = await user(uid);
         const receipt = (await run('INSERT INTO ledger(club,uid,plan,cents,paid,prior,oldplan,oldstate) VALUES(?,?,?,?,?,?,?,?)', Number(info.metadata.peak_club) || 1, uid, plan, o.amount_paid, (o.status_transitions?.paid_at || event.created) * 1000, m.expires, m.plan, m.state));(await run('INSERT INTO invoices VALUES(?,?,?)', o.id, receipt, end));
+        await run('INSERT INTO coverage VALUES(?,?)',receipt,end);
         if (end > Date.now() && (end > m.expires || m.state === 'Cancelled')) {
           (await run("UPDATE customers SET subscription=?,status='active' WHERE uid=?", sub, uid));(await run("UPDATE users SET plan=?,expires=?,state='Active' WHERE id=?", plan, end, uid));(await notify(uid, 'Payment received for ' + plan + '.'));
         }

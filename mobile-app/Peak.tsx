@@ -20,7 +20,7 @@ function Button({text,onPress}:{text:string,onPress:()=>void}){
   return <Pressable accessibilityRole="button" style={s.button} onPress={onPress}><Text style={s.bold}>{text}</Text></Pressable>
 }
 export default function Peak(){
-  const [state,set]=useState<State|null>(null),[email,mail]=useState(''),[password,pwd]=useState('')
+  const [state,set]=useState<State|null>(null),[email,mail]=useState(''),[password,pwd]=useState(''),[otp,setOtp]=useState('')
   const [qr,pass]=useState<Pass|null>(null),[scanning,scan]=useState(false),[permission,ask]=useCameraPermissions()
   const [pending,wait]=useState(false),lock=useRef(false),[tab,select]=useState('Club')
   const [code,input]=useState('')
@@ -39,7 +39,7 @@ export default function Peak(){
     try{
       if(action){
         const result=await api(action,body)
-        if(action==='login'){await Secure.setItemAsync(key,result.token);pwd('')}
+        if(action==='login'){await Secure.setItemAsync(key,result.token);pwd('');setOtp('')}
         if(action==='logout'){await Secure.deleteItemAsync(key);set(null);pass(null);select('Club');return}
         if(action==='pass')pass(result)
         if(action==='enter')input('')
@@ -59,7 +59,8 @@ export default function Peak(){
     <Text style={s.heading}>Peak Athletic Club</Text>
     <TextInput style={s.field} placeholder="Email" value={email} onChangeText={mail} keyboardType="email-address" autoCapitalize="none"/>
     <TextInput style={s.field} placeholder="Password" secureTextEntry value={password} onChangeText={pwd}/>
-    <Button text={pending?'Connecting…':'Sign in'} onPress={()=>run('login',{email,password,native:true})}/>
+    <TextInput style={s.field} placeholder="Authenticator code if enabled" accessibilityLabel="Authenticator code" keyboardType="number-pad" maxLength={6} value={otp} onChangeText={setOtp}/>
+    <Button text={pending?'Connecting…':'Sign in'} onPress={()=>run('login',{email,password,otp,native:true})}/>
   </View></SafeAreaView>
   const me=state.me,member=me.role==='Member',desk=['Owner','Staff'].includes(me.role)
   const club=state.preference.club

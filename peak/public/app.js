@@ -81,7 +81,7 @@ function login() {
   modal.close();
   data = null; journalDay='';matched=[];routine=null;
   page = 'Overview';branchFilter=0;reportRows=[];
-  app.innerHTML = '<main class="login"><div class="intro">' + brand + '<div><small>PEAK ATHLETIC CLUB</small><h1>Make every<br>rep count<span>.</span></h1></div><small>MEMBERSHIP & CLUB OPERATIONS</small></div><div class="signin"><h2>Welcome back</h2><p>Sign in to your club account.</p>'+btn('Explore clubs & free trial','discover','','link') + form('login', input('Email', 'email', 'email') + input('Password', 'password', 'password'), 'Sign in →') + (demo ? '<hr><small>LOCAL DEMO · CHOOSE A ROLE</small><div class="roles">' + ['Owner', 'Staff', 'Trainer', 'Member'].map(r => btn(r, 'demo', r)).join('') + '</div><p>Sample data only. Payments are simulated.</p>' : '') + '</div></main>';
+  app.innerHTML = '<main class="login"><div class="intro">' + brand + '<div><small>PEAK ATHLETIC CLUB</small><h1>Make every<br>rep count<span>.</span></h1></div><small>MEMBERSHIP & CLUB OPERATIONS</small></div><div class="signin"><h2>Welcome back</h2><p>Sign in to your club account.</p>'+btn('Explore clubs & free trial','discover','','link') + form('login', input('Email', 'email', 'email') + input('Password', 'password', 'password')+input('Authenticator code if enabled','otp','text','','optional'), 'Sign in →')+btn('Forgot password?','forgot') + (demo ? '<hr><small>LOCAL DEMO · CHOOSE A ROLE</small><div class="roles">' + ['Owner', 'Staff', 'Trainer', 'Member'].map(r => btn(r, 'demo', r)).join('') + '</div><p>Sample data only. Payments are simulated.</p>' : '') + '</div></main>';
 }
 async function refresh() {
   const v = ++version;
@@ -300,7 +300,7 @@ function achievements(){
 
 function guides(){
   const routines=data.routines.map(([name,indices],i)=>'<article><div class="grow"><b>'+esc(name)+'</b><small>'+indices.map(n=>esc(data.exercises[n][0])).join(' · ')+'</small></div>'+btn('Start','begin',i,'dark')+'</article>').join('')
-  const library=data.exercises.map(([title,area,gear,reps,...steps],i)=>'<details><summary>'+esc(title)+'<small>'+esc(area)+' · '+esc(gear)+' · '+esc(reps)+'</small></summary><ol>'+steps.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ol>'+btn('Practice','practice',i)+'</details>').join('')
+  const library=data.exercises.map(([title,area,gear,reps,...steps],i)=>'<details><summary>'+esc(title)+'<small>'+esc(area)+' · '+esc(gear)+' · '+esc(reps)+'</small></summary><ol>'+steps.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ol>'+demonstration(title)+btn('Practice','practice',i)+'</details>').join('')
   const order=data.routines.map(([name],i)=>({name,i,last:data.logs.find(l=>l.title===name)?.created||0})).sort((a,b)=>a.last-b.last)
   const next=order[0]
   return panel('Try next · '+esc(next.name),'<p>Rotate through routines, starting with one you have not logged recently. Choose a session that suits you.</p>',btn('Try routine','begin',next.i))+panel('Guided routines',routines,btn('+ Log workout','log'))+panel('Exercise library','<p>Warm up at an easy pace. Use a comfortable range, take breaks as needed and stop if you feel pain or dizziness.</p>'+library)
@@ -404,8 +404,49 @@ function team() {
 function inbox() {
   return panel('Messages', data.notices.map(n => '<article><div class="grow">' + esc(n.body) + '<small>' + stamp(n.created) + '</small></div>' + (n.seen ? '' : badge('New')) + '</article>').join('') || empty('No messages.'), btn('Mark read', 'read') + (owner() ? btn('Message members', 'announce') : ''));
 }
+function publicExtras(d){
+  const coaches=d.coaches.map(c=>'<section><small>'+esc(c.specialty)+'</small><h3>'+esc(c.name)+'</h3><p>'+esc(c.bio)+'</p>'+btn('Request training','coach',c.id)+'</section>').join('')
+  const jobs=d.jobs.map(j=>'<section><small>'+esc(d.clubs.find(c=>c.id===j.club)?.name)+'</small><h3>'+esc(j.title)+'</h3><p>'+esc(j.description)+'</p>'+btn('Express interest','apply',j.id)+'</section>').join('')
+  return (coaches?'<h2>Coach profiles</h2><div class="floor">'+coaches+'</div>':'')+
+    panel('Careers',jobs?'<div class="floor">'+jobs+'</div>':'<p>No openings right now. You can still contact a local team.</p>')+
+    panel('Help center',form('ask',input('Ask about club services · omit personal details','question','text','','maxlength="240"'),'Find an answer')+
+      '<div id="answer" aria-live="polite"></div>',btn('Contact a club','contact'))
+}
+function inquiry(club,topic='Contact',text=''){
+  const choices=[...publicCatalog.clubs].sort((a,b)=>Number(b.id===club)-Number(a.id===club))
+  show(topic,form('inquire','<input type="hidden" name="topic" value="'+topic+'">'+select('Club','club',choices.map(c=>[c.id,c.name]))+
+    input('Email','email','email')+(topic==='Trial reminder'?'<input type="hidden" name="body" value="Requested trial reminder"><label><input name="consent" value="yes" type="checkbox" required> Email me once tomorrow if I have not signed up.</label>':
+    input('Message · no sensitive information','body','text',text,'maxlength="500"')),'Send request'))
+}
+function communityAccount(){
+  const p=data.outreach||{}
+  const factor=panel('Authenticator app',data.twoFactor?
+    form('disableFactor',input('Current password','current','password')+input('One-time code','otp'),'Disable & sign out'):
+    form('setupFactor',input('Confirm password','current','password'),'Set up two-step login'))
+  if(role()==='Trainer')return factor+panel('Public coach profile',form('biography',input('Specialty','specialty','text',data.bio?.specialty)+input('About you','bio','text',data.bio?.bio),'Publish profile'))
+  if(!member())return factor
+  const channels=data.relay?['off','email','sms']:['off']
+  return factor+panel('Rewards & reminders','<p>Earn 25 points once a year on your birthday (UTC). Clear the field to remove it. Current delivery: '+esc(p.channel||'off')+'.</p>'+
+    form('preferences',input('Birthday · MM-DD (optional)','birthday','text',p.birthday,'optional')+
+      select('Delivery','channel',channels.sort((a,b)=>Number(b===p.channel)-Number(a===p.channel)).map(c=>[c,c]))+
+      (data.relay?'<label><input type="checkbox" name="consent" value="yes"> I agree to renewal reminders, birthday and return offers by the selected channel. Choose off to stop.</label>':'<p>External messages are disabled.</p>'),'Save preferences'))
+}
+function communityDesk(d){
+  if(!desk())return ''
+  const inbox=panel('Club inquiries',d.leads.map(l=>'<article><div class="grow"><small>'+esc(l.topic)+' · '+stamp(l.created)+'</small><b>'+esc(l.email)+'</b><p>'+esc(l.body)+'</p></div>'+btn('Close request','closeLead',l.id)+'</article>').join('')||empty('No open inquiries.'))
+  if(!owner())return inbox
+  return inbox+panel('Careers at '+siteName(site().id),d.jobs.map(j=>'<article><b>'+esc(j.title)+'</b>'+btn('Unpublish','removeJob',j.id)+'</article>').join('')+
+    form('job',input('Job title','title')+input('Description','description'),'Publish opening'))+
+    panel('Exercise demonstrations',d.videos.map(v=>'<p>'+esc(v.title)+' · '+esc(v.url)+'</p>').join('')+
+    form('video',select('Exercise','title',['Chair stand','Wall push-up','Supported calf raise','Glute bridge','Supported side raise','Bird dog','Mini squat','Supported hip extension'].map(t=>[t,t]))+input('Approved HTTPS video URL · clear to remove','url','url','','optional'),'Update video'))
+}
+function demonstration(title){
+  const clip=data.videos.find(x=>x.title===title)
+  return clip?'<p><a target="_blank" rel="noopener noreferrer" href="'+esc(clip.url)+'">Watch demonstration ↗</a></p>':''
+}
+
 function account() {
-  return panel(esc(data.me.email), form('profile', input('Name', 'name', 'text', data.me.name) + input('Phone', 'phone', 'tel', data.me.phone, 'optional')) + form('password', input('Current password', 'current', 'password') + input('New password', 'password', 'password', '', 'minlength="10"'), 'Change password & sign out') + btn('Sign out', 'logout'));
+  return panel(esc(data.me.email), form('profile', input('Name', 'name', 'text', data.me.name) + input('Phone', 'phone', 'tel', data.me.phone, 'optional')) + form('password', input('Current password', 'current', 'password') + input('New password', 'password', 'password', '', 'minlength="10"'), 'Change password & sign out') + btn('Sign out', 'logout'))+communityAccount();
 }
 function input(label, name, type = 'text', value = '', attr = '') {
   return '<label>' + label + '<input name="' + name + '" type="' + type + '" value="' + esc(value) + '" ' + (attr === 'optional' ? '' : 'required ' + attr) + '></label>';
@@ -436,8 +477,15 @@ async function change(action, body = {}) {
   try {
     const r = await api(action, body);
     modal.close();
-    if(action==='register'){login();toast(r.message);return}
-    if (['logout', 'password'].includes(action)) {
+    if(action==='setupFactor')return show('Add this key to your authenticator','<p>Use a time-based, six-digit account with a 30-second period. Save this key securely before continuing.</p><code>'+esc(r.secret)+'</code>'+form('confirmFactor',input('One-time code','otp'),'Enable & sign out'))
+    if(action==='ask'){
+      $('#answer').innerHTML='<p>'+esc(r.answer)+'</p><small>'+(r.generated?'AI summary · ':'')+esc(r.sources.join(' · '))+'</small>'
+      return
+    }
+    if(action==='recover')return show('Reset password','<p>'+esc(r.message)+'</p>'+form('reset',input('Recovery code','proof')+input('New password','password','password')+input('Authenticator code if enabled','otp','text','','optional'),'Reset password'))
+    if(action==='inquire'){toast(r.message);return}
+    if(['register','reset'].includes(action)){login();toast(r.message);return}
+    if (['logout','password','confirmFactor','disableFactor'].includes(action)) {
       login();
       return;
     }
@@ -569,6 +617,19 @@ async function click(a, key) {
     case 'filterBranch':branchFilter=id;render();return
     case 'excel':return workbook()
     case 'discover':return discover()
+    case 'forgot':return show('Account recovery',form('recover',input('Account email','email','email'),'Request a code'))
+    case 'contact':return inquiry(id)
+    case 'reminder':return inquiry(id,'Trial reminder')
+    case 'coach':return inquiry(0,'Contact','Training request for '+publicCatalog.coaches.find(c=>c.id===id).name+' — ')
+    case 'apply':{
+      const job=publicCatalog.jobs.find(j=>j.id===key)
+      return inquiry(job.club,'Careers',job.title+' — ')
+    }
+    case 'closeLead':case 'removeJob':return change(a,{ref:key})
+    case 'clubMap':{
+      const club=publicCatalog.clubs.find(c=>c.id===id)
+      return show(esc(club.name),'<iframe width="100%" height="320" title="Club location on Google Maps" referrerpolicy="no-referrer" src="https://www.google.com/maps?output=embed&amp;q='+encodeURIComponent(club.address)+'"></iframe>')
+    }
     case 'signin':return login()
     case 'enrol':return enroll(id)
     case 'scope':return show('Staff access',form(a,input('','uid','hidden',id)+select('Access (signs employee out)','club',[[0,'All clubs · full desk'],...data.clubs.map(c=>[c.id,c.name+' · operations only'])])))
@@ -700,7 +761,7 @@ async function discover(){
   publicCatalog=await api('catalog')
   if(data)return
   const d=publicCatalog
-  const places=d.clubs.map(c=>'<section class="place"><h3>'+esc(c.name)+'</h3><p>'+esc(c.address)+'<br>'+esc(c.hours)+'</p><p>'+esc(c.amenities)+'</p><a rel="noreferrer" target="_blank" href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(c.address)+'">Directions ↗</a> '+btn('Try this club','enrol',c.id,'dark')+'</section>').join('')
+  const places=d.clubs.map(c=>'<section class="place"><h3>'+esc(c.name)+'</h3><p>'+esc(c.address)+'<br>'+esc(c.hours)+'</p><p>'+esc(c.amenities)+'</p><a rel="noreferrer" target="_blank" href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(c.address)+'">Directions ↗</a> '+btn('Google Map','clubMap',c.id)+btn('Contact','contact',c.id)+btn('Try this club','enrol',c.id,'dark')+'</section>').join('')
   const plans=d.plans.map(p=>'<section><small>'+esc(p.name)+'</small><h2>'+money(p.cents)+'</h2><p>Per '+p.days+' days · '+money(p.cents/p.days)+' per day</p>'+btn('Start free trial','enrol')+'</section>').join('')
   const classes=d.classes.map(c=>[esc(c.title),esc(c.name),esc(d.clubs.find(x=>x.id===c.club)?.name),stamp(c.start),c.minutes+' min',c.seats+' open',btn('Join club','enrol',c.club)])
   const reviews=d.reviews.map(r=>'<section><b>'+'★'.repeat(r.stars)+'</b><p>'+esc(r.body)+'</p><small>Verified visit · '+esc(d.clubs.find(x=>x.id===r.club)?.name)+'</small></section>').join('')
@@ -708,13 +769,13 @@ async function discover(){
     (demo?'<p>Demo only · Use fictional details. Locations and schedules are simulated.</p>':'')+
     '<header><h2>Find a club</h2><input id="findClub" type="search" aria-label="Search locations and amenities" placeholder="Search clubs or amenities"></header><div class="floor">'+places+'</div><h2>Compare memberships</h2><div class="floor">'+plans+'</div><h2 id="schedule">Meet your coaches</h2>'+panel('Upcoming classes',table('Session|Coach|Club|Start|Duration|Seats|',classes),btn('Refresh','discover'))+
     (reviews?'<h2>From our members</h2><div class="floor">'+reviews+'</div>':'')+
-    panel('Questions before you join?','<details><summary>When will I be charged?</summary><p>The free trial ends automatically. Choose a paid membership separately.</p></details><details><summary>How do I reserve a spot?</summary><p>Sign in and select Classes. Full sessions offer a waitlist. For help, open Support after signing in.</p></details>')+'</main>'
+    publicExtras(d)+panel('Questions before you join?','<details><summary>When will I be charged?</summary><p>The free trial ends automatically. Choose a paid membership separately.</p></details><details><summary>How do I reserve a spot?</summary><p>Sign in and select Classes. Full sessions offer a waitlist. For help, open Support after signing in.</p></details>')+'</main>'
   $('#findClub').oninput=e=>document.querySelectorAll('.place').forEach(el=>el.hidden=!el.textContent.toLowerCase().includes(e.target.value.toLowerCase()))
 }
 function enroll(id){
   if(!publicCatalog.registration)return show('Trial registration','<p>Visit a club during opening hours to activate your trial with the front desk.</p>')
   const d=publicCatalog
-  show('Seven days free',form('register',select('Club','club',[...d.clubs].sort((x,y)=>Number(y.id===id)-Number(x.id===id)).map(c=>[c.id,c.name]))+input('Name','name')+input('Email','email','email')+input('Referral code (optional)','invite','text','','optional')+input('Create password','password','password','','minlength="10" maxlength="128"')+'<p>'+esc(d.terms)+'</p><label><input type="checkbox" name="accept" value="trial-v1" required> I accept these trial terms</label>','Activate trial'))
+  show('Seven days free',(d.relay?btn('Remind me tomorrow','reminder',id):'')+form('register',select('Club','club',[...d.clubs].sort((x,y)=>Number(y.id===id)-Number(x.id===id)).map(c=>[c.id,c.name]))+input('Name','name')+input('Email','email','email')+input('Referral code (optional)','invite','text','','optional')+input('Create password','password','password','','minlength="10" maxlength="128"')+'<p>'+esc(d.terms)+'</p><label><input type="checkbox" name="accept" value="trial-v1" required> I accept these trial terms</label>','Activate trial'))
 }
 function operations(){
   const d=data
@@ -723,7 +784,7 @@ function operations(){
   const shifts=panel('Scheduled shifts',table('Team member|Location|Start|End|Commission|',d.shifts.map(s=>[who(s.employee),siteName(s.club),stamp(s.begins),stamp(s.ends),money(s.commission),owner()&&s.begins>d.now?btn('Cancel','unshift',s.id):''])),owner()?btn('Schedule shift','shift'):'')
   const stock=desk()?panel('Inventory · '+siteName(site().id),table('Product|On hand',d.stock.map(s=>[esc(s.item),s.qty]))+'<details><summary>Latest movements</summary>'+table('Time|Item|Change|By',d.moves.map(m=>[stamp(m.created),esc(m.item),m.qty,'#'+m.actor]))+'</details>',btn('Adjust stock','stock')):''
   const groups=owner()?panel('Family & corporate pricing',table('Group|Type|Seats|Discount|Net sales',d.sponsors.map(g=>[esc(g.name),g.kind,d.links.filter(l=>l.sponsor===g.name).length+' / '+g.limit_count,g.discount+'%',money(amount(d.payments.filter(p=>!p.refunded&&d.sponsored.some(s=>s.receipt===p.id&&s.sponsor===g.name)),'cents'))]))+table('Member|Group',d.links.map(l=>[who(l.uid),esc(l.sponsor)])),btn('New group','sponsor')+btn('Assign member','linkGroup')):''
-  return groups+shifts+stock+cases+(owner()?panel('Review moderation',table('Club|Stars|Feedback|',d.reviews.map(r=>[siteName(r.club),r.stars,esc(r.body),btn(r.approved?'Hide':'Publish','publishReview',r.uid)])))+panel('Offline discount codes',table('Code|Discount|Expires',d.promos.map(p=>[esc(p.code),p.discount+'%',stamp(p.ends)])),btn('New promotion','promo')):'')
+  return groups+shifts+stock+cases+communityDesk(d)+(owner()?panel('Review moderation',table('Club|Stars|Feedback|',d.reviews.map(r=>[siteName(r.club),r.stars,esc(r.body),btn(r.approved?'Hide':'Publish','publishReview',r.uid)])))+panel('Offline discount codes',table('Code|Discount|Expires',d.promos.map(p=>[esc(p.code),p.discount+'%',stamp(p.ends)])),btn('New promotion','promo')):'')
 }
 function measurements(){
   const rows=data.measures
@@ -764,7 +825,23 @@ function executive(){
     const scheduled=shifts.reduce((n,s)=>n+s.ends-s.begins,0)
     const taught=shifts.reduce((n,s)=>n+sessions.filter(c=>c.club===s.club&&c.trainer===s.employee).reduce((a,c)=>a+Math.max(0,Math.min(c.start+c.minutes*60000,s.ends)-Math.max(c.start,s.begins)),0),0)
     const usage=d.usage.filter(local).reduce((a,x)=>a+Math.max(0,Math.min(to,x.ends||end)-Math.max(from,x.begins)),0)
+    // Paid coverage at the boundaries. Use the latest valid receipt per member.
+    const terms=paid.filter(x=>x.paid<to).map(x=>({...x,until:x.valid_until||
+      Math.max(x.paid,x.prior||0)+(d.plans.find(p=>p.name===x.plan)?.days||0)*day}))
+    const covered=t=>{
+      const map=new Map()
+      for(const x of terms)if(x.paid<t&&x.until>=t)map.set(x.uid,x)
+      return [...map.values()].filter(local)
+    }
+    const opening=covered(from),closing=covered(to),currentIds=new Set(closing.map(x=>x.uid))
+    const retained=opening.filter(x=>currentIds.has(x.uid)).length
+    const due=opening.filter(x=>x.until<to)
+    const renewed=due.filter(x=>terms.some(y=>y.uid===x.uid&&y.paid>=from&&y.until>x.until&&y.paid<=x.until)).length
     return [
+      ['Paid members at start',opening.length],['Paid members at end',closing.length],
+      ['Paid membership growth',pct(closing.length-opening.length,opening.length)],
+      ['Paid retention',pct(retained,opening.length)],['Paid churn',pct(opening.length-retained,opening.length)],
+      ['On-time renewal',pct(renewed,due.length)],
       ['Net receipts',money(gross)],['Recorded costs',money(cost)],['Cash margin',pct(gross-cost,gross)],
       ['Revenue per payer',people?money(gross/people):'—'],['First-time payers',acquired],
       ['Acquisition cost per new payer',acquired?money(amount(costs.filter(x=>/^marketing:/i.test(x.description)),'cents')/acquired):'—'],
@@ -795,7 +872,7 @@ function executive(){
     panel('Period comparison',table('Metric|Last '+period+' days|Previous '+period+' days',rows))+
     panel('Visit retention by first purchase','<p>Share returning anywhere in successive 30-day windows after purchase. Only completed windows count. Cohort months use UTC.</p>'+table('Cohort|Payers|30–59d|60–89d|90–119d|120–149d|150–179d|180–209d',heat))+
     panel('Receipt detail',table('Receipt|Date|Club|Member|Plan|Amount',details))+
-    panel('Definitions','<p>MRR uses current list prices of active online plans. Offline renewals are excluded. Refunds remove original receipts. Cash margin uses logged costs. Label expenses “Marketing:” to count acquisition spend. Machine usage is reported time over 24-hour capacity. A dash means no denominator.</p>')
+    panel('Definitions','<p>Paid retention tracks coverage at both boundaries by latest sale location. Churn includes transfers out. Renewal counts extensions by the due date. Legacy terms use current plan lengths and approximate prior expiry. Coverage excludes refunds and ignores early cancellations. MRR uses current list prices of active online plans. Offline renewals are excluded. Refunds remove original receipts. Cash margin uses logged costs. Label expenses “Marketing:” to count acquisition spend. Machine usage is reported time over 24-hour capacity. A dash means no denominator.</p>')
 }
 function workbook(){
   const xml='<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="Executive"><Table>'+reportRows.map(row=>'<Row>'+row.map(v=>'<Cell><Data ss:Type="'+(typeof v==='number'?'Number':'String')+'">'+esc(v)+'</Data></Cell>').join('')+'</Row>').join('')+'</Table></Worksheet></Workbook>'
