@@ -1,25 +1,53 @@
-name: ci-smoke-test
-
+name: Authentication smoke test
 on:
   push:
-    branches:
-      - main
-      - dev
-  workflow_dispatch: {}
+    branches: [main, feature/peak-club]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
 
 jobs:
-  smoke:
+  local-auth:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      SMOKE_API_URL: ${{ secrets.SMOKE_API_URL }}
+      DATABASE_URL: postgresql://postgres:fixture@localhost:5432/postgres
+      JWT_SECRET: test-only-signing-key-for-local-booking-test
+      JWT_REFRESH_SECRET: test-only-refresh-key-for-local-booking-test
+      SMOKE_API_URL: http://127.0.0.1:4000
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '18'
-      - name: Run smoke test
-        if: env.SMOKE_API_URL != ''
-        run: node ./scripts/smoke-test.js
+          node-version: 22
+      - working-directory: backend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npx prisma db push
+          node dist/index.js &
+          trap 'kill $!' EXIT
+          curl --fail --retry 12 --retry-connrefused --retry-delay 1 "$SMOKE_API_URL/health/ready"
+          node ../scripts/smoke-test.js
+
+  remote:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run only when an external test environment is configured
         env:
           SMOKE_API_URL: ${{ secrets.SMOKE_API_URL }}
-
+        run: |
+          if [ -n "$SMOKE_API_URL" ]; then npm run smoke; else echo 'External smoke test not configured'; fi
